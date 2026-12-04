@@ -52,6 +52,58 @@ class CleanupApiTests(unittest.TestCase):
 
 
 class CleanupSafetyTests(LibraryCleanupFixture, unittest.TestCase):
+    def test_selected_component_group_deletes_dependents_first_and_restores_dependencies_first(self):
+        with self.client() as client:
+            base = self.seed_component('base')
+            parent = self.seed_component('parent', members=[self.member(base)])
+            scan = self.report(client)
+
+            result = client.post('/api/template-library/cleanup', json={
+                'scanId': scan['scanId'], 'publicationIds': [base['publicationId'], parent['publicationId']]})
+
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual([item['publicationId'] for item in result.json()['items']],
+                             [parent['publicationId'], base['publicationId']])
+            deleted = {item['publicationId']: item for item in result.json()['items']}
+            self.assertEqual(set(deleted), {base['publicationId'], parent['publicationId']})
+            self.assertTrue(all(item['status'] == 'deleted' for item in deleted.values()))
+            self.assertEqual(client.get('/api/published-components').json()['count'], 0)
+            base_backup = deleted[base['publicationId']]['backupId']
+            self.assertTrue(base_backup)
+            self.assertEqual(client.app.state.cleanup_store.backup(base_backup)[0]['templateKind'], 'component')
+
+            restored_base = client.post(f"/api/template-library/backups/{deleted[base['publicationId']]['backupId']}/restore")
+            self.assertEqual(restored_base.status_code, 200, restored_base.text)
+            restored_parent = client.post(f"/api/template-library/backups/{deleted[parent['publicationId']]['backupId']}/restore")
+            self.assertEqual(restored_parent.status_code, 200, restored_parent.text)
+            self.assertEqual(client.get('/api/published-components').json()['count'], 2)
+
+    def test_component_with_reference_outside_selection_is_not_deleted(self):
+        with self.client() as client:
+            base = self.seed_component('base')
+            self.seed_component('parent', members=[self.member(base)])
+            scan = self.report(client)
+
+            result = client.post('/api/template-library/cleanup', json={
+                'scanId': scan['scanId'], 'publicationIds': [base['publicationId']]})
+
+            self.assertEqual(result.status_code, 409, result.text)
+            self.assertEqual(result.json()['items'][0]['errorCode'], 'COMPONENT_REFERENCED')
+            self.assertEqual(client.get('/api/published-components').json()['count'], 2)
+
+    def test_invalid_component_object_key_fails_without_false_partial_delete(self):
+        with self.client() as client:
+            item = self.seed_component('bad-path', object_key='publishers/component-bad-path/template.rwpart')
+            scan = self.report(client)
+
+            result = client.post('/api/template-library/cleanup', json={
+                'scanId': scan['scanId'], 'publicationIds': [item['publicationId']]})
+
+            self.assertEqual(result.status_code, 409, result.text)
+            self.assertEqual(result.json()['items'][0]['status'], 'failed')
+            self.assertEqual(result.json()['items'][0]['errorCode'], 'CLEANUP_KEY_NOT_ALLOWED')
+            self.assertIn(('templates', item['objectKey']), self.storage.objects)
+
     def test_confirmation_rejects_publication_moved_to_another_account(self):
         old = self.seed('old')
         self.seed('new', version=2)

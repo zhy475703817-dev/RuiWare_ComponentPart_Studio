@@ -39,7 +39,7 @@ def register(mcp, app, invoke):
 
     @mcp.tool(annotations=destructive, structured_output=False)
     async def component_cleanup_library(request: library_cleanup.CleanupRequest) -> CallToolResult:
-        """按已确认的scanId和publicationIds备份后清理；复核引用、版本、账号与扫描完整性，部分失败也标为工具错误。"""
+        """按已确认的scanId和publicationIds备份后清理零部件或组件包；组件引用者须一并选择，复核引用、版本、账号与扫描完整性。"""
         result = await invoke(library_cleanup.clean_selected, app.state, request)
         if not result.isError:
             result.isError = library_cleanup.cleanup_failed(result.structuredContent)
