@@ -202,13 +202,23 @@ class PublishedStorage:
         return payload
 
     def delete_part(self, record: StoredPublication, *, expected_sha256: str) -> list[dict]:
-        """Delete a part publication only after revalidating its marker and bytes."""
+        if record.publication.templateKind != "part":
+            raise LibraryError(403, "CLEANUP_KIND_NOT_ALLOWED")
+        return self._delete_publication(record, expected_sha256, "part")
+
+    def delete_component(self, record: StoredPublication, *, expected_sha256: str) -> list[dict]:
+        if record.publication.templateKind != "component":
+            raise LibraryError(403, "CLEANUP_KIND_NOT_ALLOWED")
+        return self._delete_publication(record, expected_sha256, "component")
+
+    def _delete_publication(self, record: StoredPublication, expected_sha256: str, kind: str) -> list[dict]:
+        """Delete a publication only after revalidating its marker and package bytes."""
         self.require_write()
         publication = record.publication
-        if publication.templateKind != "part":
+        if publication.templateKind != kind:
             raise LibraryError(403, "CLEANUP_KIND_NOT_ALLOWED")
         try:
-            current = self.record("part", publication.publicationId, expected_sha256)
+            current = self.record(kind, publication.publicationId, expected_sha256)
             if (current.object_key != record.object_key
                     or current.publication.templateId != publication.templateId
                     or current.publication.version != publication.version):
@@ -217,7 +227,7 @@ class PublishedStorage:
             prefix_parts = PurePosixPath(self.settings.read_prefix).parts
             if ('\\' in current.object_key or ':' in current.object_key or '..' in package_path.parts or
                     package_path.parts[:len(prefix_parts)] != prefix_parts or
-                    len(package_path.parts) != len(prefix_parts) + 3 or
+                    len(package_path.parts) < len(prefix_parts) + 3 or
                     package_path.name != "template.rwpart" or
                     package_path.parent.name != publication.publicationId):
                 raise LibraryError(403, "CLEANUP_KEY_NOT_ALLOWED")
@@ -229,7 +239,7 @@ class PublishedStorage:
             if any(not versions for versions in versions_by_key.values()):
                 raise LibraryError(409, "PUBLICATION_CHANGED")
             metadata = json.loads(self.read(metadata_key))
-            if (metadata.get("templateKind", "part") != "part" or
+            if (metadata.get("templateKind", "part") != kind or
                     metadata.get("publicationId") != publication.publicationId or
                     metadata.get("templateId") != publication.templateId or
                     metadata.get("version") != publication.version or
@@ -284,6 +294,13 @@ class PublishedStorage:
     def recover_part_after_partial_delete(
         self, record: StoredPublication, *, package: bytes, metadata: bytes,
     ) -> None:
+        if record.publication.templateKind != "part":
+            raise LibraryError(403, "CLEANUP_KIND_NOT_ALLOWED")
+        self.recover_publication_after_partial_delete(record, package=package, metadata=metadata)
+
+    def recover_publication_after_partial_delete(
+        self, record: StoredPublication, *, package: bytes, metadata: bytes,
+    ) -> None:
         """Restore only absent objects after a failed two-object deletion.
 
         Existing bytes must match the verified pre-delete backup. The method
@@ -292,13 +309,14 @@ class PublishedStorage:
         """
         self.require_write()
         publication = record.publication
-        if publication.templateKind != "part":
+        kind = publication.templateKind
+        if kind not in ("part", "component"):
             raise LibraryError(403, "CLEANUP_KIND_NOT_ALLOWED")
         package_path = PurePosixPath(record.object_key)
         prefix_parts = PurePosixPath(self.settings.read_prefix).parts
         if ("\\" in record.object_key or ":" in record.object_key or ".." in package_path.parts
                 or package_path.parts[:len(prefix_parts)] != prefix_parts
-                or len(package_path.parts) != len(prefix_parts) + 3
+                or len(package_path.parts) < len(prefix_parts) + 3
                 or package_path.name != "template.rwpart"
                 or package_path.parent.name != publication.publicationId):
             raise LibraryError(403, "CLEANUP_KEY_NOT_ALLOWED")
@@ -309,7 +327,7 @@ class PublishedStorage:
             decoded = json.loads(metadata)
         except (ValueError, TypeError):
             raise LibraryError(409, "BACKUP_INTEGRITY_ERROR") from None
-        if (decoded.get("templateKind", "part") != "part"
+        if (decoded.get("templateKind", "part") != kind
                 or decoded.get("publicationId") != publication.publicationId
                 or decoded.get("objectKey") != record.object_key
                 or str(decoded.get("sha256", "")).lower() != publication.sha256.lower()):

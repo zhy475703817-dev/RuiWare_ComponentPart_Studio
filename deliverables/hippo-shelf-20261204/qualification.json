@@ -1,0 +1,205 @@
+{
+  "jobId": "e005c25d-33ff-4735-9f04-fef71cb8ace6",
+  "revision": 18,
+  "inputHash": "4b80888a3f628fbf5149659129be461621d62481aec127d8857e3a73cbbc00ea",
+  "configHash": "8e0dbfef1afd9745457019a9c859bc34f9c05c5ed867cd4a2683aa4a60ca6aa3",
+  "policyVersion": "authoring-qualification-6",
+  "status": "passed",
+  "message": "制作验收通过，已保存原尺寸及联动关系，可发布",
+  "cases": [
+    {
+      "label": "原尺寸联动与修复复验",
+      "dimensions": [
+        820.0000000000007,
+        431.5,
+        78.50000000000003
+      ],
+      "status": "passed"
+    },
+    {
+      "label": "X缩小",
+      "dimensions": [
+        740.0,
+        431.5,
+        78.50000000000003
+      ],
+      "status": "passed",
+      "attempts": 1,
+      "actualDimensions": [
+        740.0000388555113,
+        431.5,
+        78.50000000000003
+      ],
+      "verification": {
+        "dimensionToleranceMm": 0.1,
+        "positionToleranceMm": 0.05,
+        "angleToleranceDegrees": 0.1,
+        "cadValid": true,
+        "leafCount": 3,
+        "targetDimensions": [
+          740.0,
+          431.5,
+          78.50000000000003
+        ],
+        "dimensionErrors": [
+          3.8855511320434744e-05,
+          0.0,
+          0.0
+        ],
+        "maximumNormalizedResidual": 0.00038855511320434744
+      }
+    },
+    {
+      "label": "X放大",
+      "dimensions": [
+        900.0,
+        431.5,
+        78.50000000000003
+      ],
+      "status": "passed",
+      "attempts": 1,
+      "actualDimensions": [
+        899.9999999954466,
+        431.5000000000001,
+        78.50000000000003
+      ],
+      "verification": {
+        "dimensionToleranceMm": 0.1,
+        "positionToleranceMm": 0.05,
+        "angleToleranceDegrees": 0.1,
+        "cadValid": true,
+        "leafCount": 3,
+        "targetDimensions": [
+          900.0,
+          431.5,
+          78.50000000000003
+        ],
+        "dimensionErrors": [
+          -4.553385224426165e-09,
+          1.1368683772161603e-13,
+          0.0
+        ],
+        "maximumNormalizedResidual": 4.553385224426165e-08
+      }
+    },
+    {
+      "label": "指定使用尺寸",
+      "dimensions": [
+        780.0,
+        431.5,
+        78.5
+      ],
+      "status": "passed",
+      "attempts": 1,
+      "actualDimensions": [
+        780.0000376718035,
+        431.5,
+        78.50000000000003
+      ],
+      "verification": {
+        "dimensionToleranceMm": 0.1,
+        "positionToleranceMm": 0.05,
+        "angleToleranceDegrees": 0.1,
+        "cadValid": true,
+        "leafCount": 3,
+        "targetDimensions": [
+          780.0,
+          431.5,
+          78.5
+        ],
+        "dimensionErrors": [
+          3.7671803511329927e-05,
+          0.0,
+          2.842170943040401e-14
+        ],
+        "maximumNormalizedResidual": 0.00037671803511329927
+      }
+    },
+    {
+      "label": "指定使用尺寸",
+      "dimensions": [
+        860.0,
+        431.5,
+        78.5
+      ],
+      "status": "passed",
+      "attempts": 1,
+      "actualDimensions": [
+        859.9999870028547,
+        431.5,
+        78.50000000000003
+      ],
+      "verification": {
+        "dimensionToleranceMm": 0.1,
+        "positionToleranceMm": 0.05,
+        "angleToleranceDegrees": 0.1,
+        "cadValid": true,
+        "leafCount": 3,
+        "targetDimensions": [
+          860.0,
+          431.5,
+          78.5
+        ],
+        "dimensionErrors": [
+          -1.2997145290682965e-05,
+          0.0,
+          2.842170943040401e-14
+        ],
+        "maximumNormalizedResidual": 0.00014114619830252195
+      }
+    }
+  ],
+  "automaticRecoveries": 0,
+  "detail": "",
+  "axes": [
+    0
+  ],
+  "nominalDimensions": [
+    820.0000000000007,
+    431.5,
+    78.50000000000003
+  ],
+  "minimumDimensions": [
+    740.0,
+    431.5,
+    78.5
+  ],
+  "maximumDimensions": [
+    900.0,
+    431.5,
+    78.5
+  ],
+  "rangeIsExplicit": true,
+  "scope": "测试点通过不代表区间内任意尺寸均可实现；新尺寸仍需真实CAD预览。",
+  "nominalRepairCount": 3,
+  "sourceRevision": 17,
+  "draftId": "9553c051-84b3-4eb9-a072-5f70f832e295",
+  "config": {
+    "axes": [
+      0
+    ],
+    "minimumDimensions": [
+      740.0,
+      431.5,
+      78.5
+    ],
+    "maximumDimensions": [
+      900.0,
+      431.5,
+      78.5
+    ],
+    "targets": [
+      [
+        780.0,
+        431.5,
+        78.5
+      ],
+      [
+        860.0,
+        431.5,
+        78.5
+      ]
+    ]
+  },
+  "deliveryReady": true
+}

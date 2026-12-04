@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import MinioSettings, Settings
 from backend.app.main import create_app
+from backend.app.components.publication_package import build_component_package
+from backend.app.components.service import create_component_document
 from backend.tests.storage_helpers import MemoryMinio
 from backend.tests.test_package_similarity import package as part_package
 
@@ -44,6 +46,24 @@ class LibraryCleanupFixture:
     def member(self, item):
         return dict(id=item['publicationId'], name='成员', code='BEAM', role='成员', position=[0, 0, 0], rotation=[0, 0, 0],
                     interfaces=[], parameterValues={}, template={key: item[key] for key in ('publicationId', 'templateId', 'templateKind', 'version', 'sha256')})
+
+    def seed_component(self, identifier, *, template='component-template', members=None, object_key=None):
+        document = create_component_document().model_dump(by_alias=True)
+        document['definition']['name'] = identifier
+        document['assembly']['members'] = members or []
+        publication_id = f'component-{identifier}'
+        manifest = {'schemaVersion': 'component-package-1.0', 'templateKind': 'component',
+                    'publicationId': publication_id, 'templateId': template, 'version': 1,
+                    'createdAt': '2026-01-01T00:00:00Z', 'sourceRevision': 1}
+        payload = build_component_package(manifest, document, [], {})
+        directory = f'publishers/test/{publication_id}'
+        item = {**manifest, 'name': identifier, 'code': 'CMP-TEST',
+                'sha256': hashlib.sha256(payload).hexdigest(), 'size': len(payload),
+                'objectKey': object_key or directory + '/template.rwpart'}
+        directory = item['objectKey'].rsplit('/', 1)[0]
+        self.storage.objects['templates', item['objectKey']] = payload
+        self.storage.objects['templates', directory + '/metadata.json'] = json.dumps(item).encode()
+        return item
 
     def draft(self, client, members):
         draft = client.post('/api/component-drafts', json={'name': '测试组件'}).json()
