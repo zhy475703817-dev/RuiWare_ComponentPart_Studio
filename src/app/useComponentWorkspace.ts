@@ -277,7 +277,7 @@ export function useComponentWorkspace() {
       let member: ComponentMember;
       let inheritedInterfaceTypes: Array<{ id: string; label: string }> = [];
       if (template.templateKind === "component") {
-        const publication = await fetchPublishedComponent(template.publicationId);
+        const publication = await fetchPublishedComponent(template.publicationId, true);
         if (publication.templateId !== template.templateId || publication.version !== template.version || publication.sha256.toLowerCase() !== template.sha256.toLowerCase()) throw new Error("发布版本已变化，请刷新列表后重试。");
         member = componentPublicationMember(publication, crypto.randomUUID());
         inheritedInterfaceTypes = publication.document.interfaceTypes ?? [];

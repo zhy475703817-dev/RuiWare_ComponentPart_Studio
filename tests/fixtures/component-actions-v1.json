@@ -57,6 +57,19 @@
       "values": {"beam": {"length": 3}}
     },
     {
+      "action": {"type": "interface.hardware.set", "memberId": "beam", "interfaceId": "face.left", "hardware": {
+        "mode": "manual", "note": "默认套件", "scenarioId": "bolt-through", "items": [
+          {"category": " 螺栓 ", "name": " 六角螺栓 ", "specification": " M8 ", "quantity": 1},
+          {"category": " ", "name": "平垫圈", "specification": "M8", "quantity": 2}
+        ]}},
+      "values": {"beam": {"length": 3}}
+    },
+    {
+      "action": {"type": "interface.hardware.set", "memberId": "beam", "interfaceId": "face.left", "hardware": {
+        "mode": "none", "note": "无需五金", "items": [{"name": "螺栓", "specification": "M8", "quantity": 1}]}},
+      "values": {"beam": {"length": 3}}
+    },
+    {
       "action": {"type": "parameter.value", "id": "componentLength", "value": -0.5},
       "values": {"beam": {"length": 0}}
     },

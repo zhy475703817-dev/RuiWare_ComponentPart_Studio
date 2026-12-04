@@ -3,8 +3,9 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
 import { fetchAvailableTemplates, fetchPublishedTemplates, fetchReusableTemplates, formatLibraryError, parsePublishedTemplates, readCachedLibrary } from '../src/library/publishedLibrary.ts';
-import { componentPublicationMember } from '../src/library/componentPublications.ts';
+import { componentPublicationMember, fetchPublishedComponent } from '../src/library/componentPublications.ts';
 import { createComponentDocument } from '../src/domain/component.ts';
+import { summarizeHardwareUsage } from '../src/domain/hardware.ts';
 
 const publication = {
   publicationId: 'version-1', templateId: 'draft-1', version: 1,
@@ -177,6 +178,7 @@ test('加入组件只继承公开接口和参数，实例数据独立且固定�
   document.interfaceTypes=[{id:'custom:设备安装面',label:'设备安装面'}];
   document.assembly.members=[{id:'internal',interfaces:[{id:'face',name:'内部面',type:'plane',tags:['private']}]}];
   document.ports=[{id:'public-face',name:'安装面',source:{memberId:'internal',interfaceId:'face'},tags:['mount'],interface:{id:'face',name:'内部面',type:'plane',tags:['mount'],connectionTypeId:'custom:设备安装面',connectableTypeIds:['bolt.female.v1']}}];
+  document.ports[0].interface.hardware = { mode: 'manual', note: '默认说明', scenarioId: 'bolt-through', items: [{ name: '螺栓', specification: 'M8', quantity: 1 }] };
   const published={...publication,templateKind:'component',document};
   const first=componentPublicationMember(published,'instance-1');
   const second=componentPublicationMember(published,'instance-2');
@@ -185,10 +187,47 @@ test('加入组件只继承公开接口和参数，实例数据独立且固定�
   assert.equal(first.template.templateKind,'component');
   assert.equal(first.template.sha256,publication.sha256);
   first.parameterValues.componentLength=3500; first.position[0]=42; first.interfaces[0].tags.push('changed');
+  first.interfaces[0].hardware.items[0].quantity = 9;
+  first.interfaces[0].connectableTypeIds.push('changed');
   assert.equal(second.parameterValues.componentLength,2400);
   assert.equal(second.position[0],0);
   assert.deepEqual(document.ports[0].tags,['mount']);
+  assert.equal(second.interfaces[0].hardware.items[0].quantity, 1);
+  assert.equal(document.ports[0].interface.hardware.items[0].quantity, 1);
+  assert.deepEqual(second.interfaces[0].connectableTypeIds, ['bolt.female.v1']);
   assert.equal('assembly' in first,false);
+});
+
+test('加入组件保留独立的内部文档，统计内部连接的五金', () => {
+  const document = createComponentDocument();
+  const hardware = { mode: 'manual', items: [{ category: '螺栓', name: '六角螺栓', specification: 'M8', quantity: 1 }], note: '默认套件', scenarioId: 'bolt-through' };
+  document.assembly.members = ['left', 'right'].map(id => ({ id, interfaces: [{ id: 'hole', name: '孔', type: 'axis', tags: [], hardware: structuredClone(hardware) }] }));
+  document.assembly.mates = [{ id: 'fasten', from: { memberId: 'left', interfaceId: 'hole' }, to: { memberId: 'right', interfaceId: 'hole' }, relation: '同轴', offset: 0 }];
+  const published = { ...publication, templateKind: 'component', document };
+  const first = componentPublicationMember(published, 'first');
+  const second = componentPublicationMember(published, 'second');
+  assert.deepEqual(summarizeHardwareUsage([first, second], []), [{ category: '螺栓', name: '六角螺栓', specification: 'M8', quantity: 2 }]);
+  first.instanceDocument.assembly.members[0].interfaces[0].hardware.note = '已修改';
+  assert.equal(second.instanceDocument.assembly.members[0].interfaces[0].hardware.note, '默认套件');
+  assert.equal(document.assembly.members[0].interfaces[0].hardware.note, '默认套件');
+});
+
+test('加入旧嵌套组件时使用后端展开的实例，发布原文保持独立', async t => {
+  const document = createComponentDocument();
+  const instanceDocument = structuredClone(document);
+  instanceDocument.definition.description = '包含固定版本子组件的实例';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return Response.json({ ...publication, templateKind: 'component', document, instanceDocument });
+  });
+  const published = await fetchPublishedComponent('component-1', true);
+  const instance = componentPublicationMember(published, 'instance');
+  assert.deepEqual(calls, ['/api/published-components/component-1?includeInstance=true']);
+  assert.equal(instance.instanceDocument.definition.description, '包含固定版本子组件的实例');
+  instance.instanceDocument.definition.description = '修改实例';
+  assert.equal(published.instanceDocument.definition.description, '包含固定版本子组件的实例');
+  assert.equal(published.document.definition.description, document.definition.description);
 });
 
 test('嵌套组件公开参数继承成员绑定后的范围交集和整数计数语义', () => {

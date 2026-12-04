@@ -239,11 +239,12 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
     case "interface.hardware.set": {
       const member = document.assembly.members.find(item => item.id === action.memberId);
       const target = member?.interfaces.find(item => item.id === action.interfaceId);
-      const { mode, items = [] } = action.hardware;
+      const { mode, items = [], note, scenarioId } = action.hardware;
       if (!member || !target || !["auto", "manual", "none"].includes(mode) || items.length > 50
+        || (note != null && note.length > 65536) || (scenarioId != null && scenarioId.length > 120)
         || items.some(item => !item.name.trim() || item.name.trim().length > 80 || (item.category?.trim().length || 0) > 80 || item.specification.length > 120 || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 10000)
         || mode === "manual" && items.length === 0) return document;
-      const hardware = { mode, items: mode === "manual" ? items.map(item => ({ ...(item.category?.trim() ? { category: item.category.trim() } : {}), name: item.name.trim(), specification: item.specification.trim(), quantity: item.quantity })) : [] };
+      const hardware = { ...action.hardware, mode, items: mode === "manual" ? items.map(item => ({ ...(item.category?.trim() ? { category: item.category.trim() } : {}), name: item.name.trim(), specification: item.specification.trim(), quantity: item.quantity })) : [] };
       if (JSON.stringify(target.hardware) === JSON.stringify(hardware)) return document;
       const interfaces = member.interfaces.map(item => item.id === target.id ? { ...item, hardware } : item);
       const ports = document.ports.map(port => port.source.memberId === member.id && port.source.interfaceId === target.id

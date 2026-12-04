@@ -132,6 +132,8 @@
 
 草稿根层的参考附件在发布时从同一数据库事务读取、校验 SHA-256 并写入可选 `evidence.json`；发布详情返回内嵌数据的 `evidenceFiles`，不依赖原草稿数据库。新包附件篡改会校验失败；旧包只有附件元数据时 `attachmentsComplete: false`。嵌套组件保留固定发布引用，它自己的参考附件从对应子组件发布包读取。
 
+接口五金的 `hardware` 支持 `mode`、`items`、可选 `note` 和 `scenarioId`；`component_get_publication` 完整返回这些字段，`component_apply_actions` 的 `interface.hardware.set` 可以保存它们。`component_add_template_member` 会补读固定版本的嵌套组件，在独立的 `instanceDocument` 中保留内部连接和五金，避免只继承公开接口而漏计子组件用量。发布原文及验收哈希保持不变。
+
 ## 默认 AI 制作要求
 
 平台在每次 MCP 初始化时自动发送制作要求，工具说明同时提示相应步骤；不需要用户每次重新粘贴提示词。已有客户端应重新连接以更新初始化说明和工具描述，也可直接调用 `component_get_authoring_requirements`。规则集中维护在 `backend/app/mcp/authoring.py`。
