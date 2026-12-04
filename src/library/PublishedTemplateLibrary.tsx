@@ -26,6 +26,7 @@ export function PublishedTemplateLibrary({ onPreview, onAdd, onDragTemplate, mem
   const request = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const applyAfterCheck = useRef(false);
+  const observedRefreshToken = useRef(refreshToken);
 
   async function refresh(action?: "sync" | "apply") {
     if (timer.current) clearTimeout(timer.current);
@@ -58,7 +59,9 @@ export function PublishedTemplateLibrary({ onPreview, onAdd, onDragTemplate, mem
   }
 
   useEffect(() => {
-    void refresh(refreshToken > 0 ? "sync" : undefined);
+    const published = refreshToken !== observedRefreshToken.current;
+    observedRefreshToken.current = refreshToken;
+    void refresh(published ? "sync" : undefined);
     return () => {
       request.current?.abort();
       if (timer.current) clearTimeout(timer.current);

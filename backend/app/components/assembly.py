@@ -110,7 +110,7 @@ def component_member(publication):
     return {"id": str(uuid4()), "name": publication["name"], "code": publication["code"], "role": publication["name"],
         "template": {"templateKind": "component", **{k: publication[k] for k in ("publicationId", "templateId", "version", "sha256")}},
         "position": [0, 0, 0], "rotation": [0, 0, 0], "parameterValues": {p["id"]: p["value"] for p in document["parameters"] if p["value"] is not None},
-        "parameterDefinitions": definitions, "interfaces": interfaces}
+        "parameterDefinitions": definitions, "interfaces": interfaces, "instanceDocument": deepcopy(publication.get('instanceDocument') or document)}
 
 
 async def add_template_member(app, draft_id, revision, publication_id, sha256, kind, position=None):
@@ -120,6 +120,8 @@ async def add_template_member(app, draft_id, revision, publication_id, sha256, k
         publication = await asyncio.to_thread(app.state.publications.detail, publication_id)
         if publication["sha256"].lower() != sha256.lower():
             raise ComponentError(409, "PUBLICATION_HASH_MISMATCH")
+        publication['instanceDocument'] = await asyncio.to_thread(
+            app.state.publications.instance_document, publication, app.state.library_cache)
         member = component_member(publication)
         actions.append({"type": "interface.types.merge", "types": publication["document"].get("interfaceTypes", [])})
     else:

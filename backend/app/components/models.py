@@ -76,11 +76,27 @@ class HardwareItem(ComponentModel):
     specification: str = Field(max_length=120)
     quantity: Annotated[int, Field(strict=True, ge=1, le=10000)]
 
+    @model_serializer(mode="wrap")
+    def preserve_optional_category(self, handler):
+        data = handler(self)
+        if "category" not in self.model_fields_set:
+            data.pop("category", None)
+        return data
+
 
 class InterfaceHardware(ComponentModel):
     mode: Literal["auto", "manual", "none"]
     items: list[HardwareItem] = Field(default_factory=list, max_length=50)
+    note: str | None = None
+    scenarioId: str | None = Field(default=None, max_length=120)
 
+    @model_serializer(mode="wrap")
+    def preserve_optional_metadata(self, handler):
+        data = handler(self)
+        for field in ("items", "note", "scenarioId"):
+            if field not in self.model_fields_set:
+                data.pop(field, None)
+        return data
 
 
 class PartInterface(ComponentModel):

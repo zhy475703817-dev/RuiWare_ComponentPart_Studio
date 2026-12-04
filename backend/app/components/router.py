@@ -16,13 +16,19 @@ def list_publications(request: Request):
 
 
 @publication_router.get("/{publication_id}")
-def publication(request: Request, publication_id: str):
+def publication(request: Request, publication_id: str, includeInstance: bool = False):
+    service = request.app.state.publications
+    result = None
     cached = request.app.state.library_cache.publication(publication_id, kind='component')
     if cached:
         payload = request.app.state.library_cache.package(cached)
         if payload is not None:
-            return JSONResponse(request.app.state.publications._parse_package(payload, cached.model_dump(exclude_unset=True)), headers={"Cache-Control": "no-store"})
-    return JSONResponse(request.app.state.publications.detail(publication_id), headers={"Cache-Control": "no-store"})
+            result = service._parse_package(payload, cached.model_dump(exclude_unset=True))
+    if result is None:
+        result = service.detail(publication_id)
+    if includeInstance:
+        result['instanceDocument'] = service.instance_document(result, request.app.state.library_cache)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @publication_router.get("/{publication_id}/download")

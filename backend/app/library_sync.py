@@ -31,10 +31,13 @@ class LibrarySync:
             if force:
                 self.rerun = True
             return
-        if not force and self.started_at is not None and time.monotonic() - self.started_at < 300:
+        if not force and self.started_at is not None:
             return
         self.started_at = time.monotonic()
-        self.task = asyncio.create_task(self.run())
+        if (not force and all(self.cache.catalog(kind)['initialized'] for kind in ('part', 'component'))
+                and not self.cache.unchecked_parts()):
+            return
+        self.task = asyncio.create_task(self.run(bootstrap=not force))
 
     def snapshot(self):
         return {**self.cache.snapshot(), 'syncing': self.task is not None and not self.task.done(), 'errors': self.errors,
@@ -54,22 +57,33 @@ class LibrarySync:
             with suppress(asyncio.CancelledError):
                 await self.task
 
-    async def run(self):
+    async def run(self, bootstrap=False):
         while True:
+            if self.rerun:
+                bootstrap = False
             self.rerun = False
             self.errors = []
             # Sources fail independently: a parts outage does not hide reusable components.
-            await asyncio.gather(self.sync_parts(), self.sync_components())
+            if bootstrap:
+                tasks = [self.sync_parts(local=self.cache.catalog('part')['initialized'])]
+                if not self.cache.catalog('component')['initialized']:
+                    tasks.append(self.sync_components())
+                await asyncio.gather(*tasks)
+            else:
+                await asyncio.gather(self.sync_parts(), self.sync_components())
             if not self.rerun:
                 break
+            bootstrap = False
 
-    async def sync_parts(self):
+    async def sync_parts(self, *, local=False):
         state = self.app.state
         items = []
         failed = False
         try:
-            use_minio = state.settings.minio.read_configured
-            if use_minio:
+            use_minio = not local and state.settings.minio.read_configured
+            if local:
+                records = self.cache.unchecked_parts()
+            elif use_minio:
                 self.cleanup = {'status': 'analyzing', 'deleted': [], 'failed': [], 'candidateCount': 0}
                 try:
                     report = await asyncio.to_thread(cleanup_preview, state.published_storage, state.drafts, state.publications,
@@ -97,8 +111,9 @@ class LibrarySync:
                 library = await read_published_library(state.http, state.settings)
                 records = [item for item in library.items if item.templateKind == 'part']
             publications = [record.publication if use_minio else record for record in records]
-            latest_ids = {item['publicationId'] for item in latest_catalog_items([
-                publication.model_dump(exclude_unset=True) for publication in publications])}
+            latest_ids = ({publication.publicationId for publication in publications} if local else
+                          {item['publicationId'] for item in latest_catalog_items([
+                              publication.model_dump(exclude_unset=True) for publication in publications])})
             for record in records:
                 publication = record.publication if use_minio else record
                 if publication.publicationId not in latest_ids:
@@ -108,6 +123,8 @@ class LibrarySync:
                 try:
                     payload = self.cache.package(publication)
                     if payload is None:
+                        if local:
+                            raise LibraryError(503, 'LIBRARY_CACHE_MISS')
                         if publication.size > MAX_DOWNLOAD_BYTES:
                             raise LibraryError(502, 'PACKAGE_TOO_LARGE')
                         async with asyncio.timeout(DOWNLOAD_TIMEOUT_SECONDS):
@@ -152,11 +169,11 @@ class LibrarySync:
                     self.errors.append('LIBRARY_UNREACHABLE')
                     failed = True
                     continue
-                if isinstance(model, bytes) and model:
+                if not local and isinstance(model, bytes) and model:
                     items.append(publication.model_dump(exclude_unset=True))
                     self.cache.stage('part', items, complete=False)
             # A partial scan must not turn an unreachable package into a deletion.
-            if not failed:
+            if not local and not failed:
                 self.cache.stage('part', items)
         except (LibraryError, ComponentError) as error:
             if self.cleanup['status'] in ('analyzing', 'cleaning'):

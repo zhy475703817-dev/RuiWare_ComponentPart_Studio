@@ -40,6 +40,8 @@ export type HardwareItem = { category?: string; name: string; specification: str
 export type InterfaceHardware = {
   mode: "auto" | "manual" | "none";
   items?: HardwareItem[];
+  note?: string | null;
+  scenarioId?: string | null;
 };
 
 export type ComponentInterfaceType = { id: string; label: string };

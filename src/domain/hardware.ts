@@ -1,4 +1,5 @@
-import type { ComponentMember, GeometryDesign, GeometryEndpoint, HardwareItem, InterfaceHardware, Mate, PartInterface } from "./component";
+import type { ComponentDocument, ComponentMember, GeometryDesign, GeometryEndpoint, HardwareItem, InterfaceHardware, Mate, PartInterface } from "./component";
+import { resolveComponentComposition } from "./composition.ts";
 
 export type HardwareUsageLine = { category: string; name: string; specification: string; quantity: number };
 
@@ -46,7 +47,27 @@ function hardwareFor(item: PartInterface): HardwareUsageLine[] {
   }));
 }
 
-export function summarizeHardwareUsage(members: ComponentMember[], mates: Mate[], geometryDesign?: GeometryDesign | null): HardwareUsageLine[] {
+export function summarizeHardwareUsage(members: ComponentMember[], mates: Mate[], geometryDesign?: GeometryDesign | null, document?: ComponentDocument): HardwareUsageLine[] {
+  const compose = (scope: ComponentMember[], connections: Mate[], geometry: GeometryDesign | null | undefined, composition?: ComponentDocument, overrides: Record<string, unknown> = {}): { members: ComponentMember[]; mates: Mate[] } => {
+    const resolved = composition ? resolveComponentComposition(composition, overrides) : scope.map(member => ({ ...member, sourceMemberId: member.id, patternInstance: false, patternId: undefined }));
+    const repeated = [...connections];
+    // Match CAD expansion: only connections wholly inside a repeated group are copied.
+    if (composition && !geometry) for (const pattern of composition.patterns) {
+      for (const mate of connections.filter(item => pattern.memberIds.includes(item.from.memberId) && pattern.memberIds.includes(item.to.memberId))) {
+        for (const member of resolved.filter(item => item.patternInstance && item.patternId === pattern.id && item.sourceMemberId === mate.from.memberId)) {
+          const suffix = member.id.slice(mate.from.memberId.length);
+          repeated.push({ ...mate, id: mate.id + suffix, from: { ...mate.from, memberId: member.id }, to: { ...mate.to, memberId: mate.to.memberId + suffix } });
+        }
+      }
+    }
+    for (const member of resolved) if (member.instanceDocument) {
+      const nested = member.instanceDocument;
+      const physical = compose(nested.assembly.members, nested.assembly.mates, nested.geometryDesign, nested, member.parameterValues);
+      member.instanceDocument = { ...nested, assembly: { ...nested.assembly, members: physical.members, mates: physical.mates } };
+    }
+    return { members: resolved, mates: repeated };
+  };
+  const physical = compose(members, mates, geometryDesign, document);
   const parents = new Map<string, string>();
   const endpoints = new Map<string, Map<PartInterface, number>>();
   const root = (key: string): string => {
@@ -86,10 +107,17 @@ export function summarizeHardwareUsage(members: ComponentMember[], mates: Mate[]
     for (const relation of geometry?.relations ?? []) connect(relation.a, relation.b);
     for (const member of scope) {
       const nested = member.instanceDocument;
-      if (nested) collect(nested.assembly.members, nested.assembly.mates, nested.geometryDesign, [...prefix, member.id]);
+      if (nested) {
+        collect(nested.assembly.members, nested.assembly.mates, nested.geometryDesign, [...prefix, member.id]);
+        // An exposed port can override an internal fastening node even without an external mate.
+        for (const item of member.interfaces.filter(item => item.hardware && item.hardware.mode !== "auto")) {
+          const endpoint = resolve(scope, { path: [member.id], interfaceId: item.id }, prefix);
+          if (endpoint) endpoints.get(endpoint.key)?.set(item, endpoint.depth);
+        }
+      }
     }
   };
-  collect(members, mates, geometryDesign, []);
+  collect(physical.members, physical.mates, geometryDesign, []);
   const nodes = new Map<string, PartInterface[]>();
   for (const [key, definitions] of endpoints) {
     const node = root(key);

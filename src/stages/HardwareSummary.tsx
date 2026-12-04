@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { PackageCheck, X } from "lucide-react";
-import type { ComponentMember, GeometryDesign, Mate } from "../domain/component";
+import type { ComponentDocument } from "../domain/component";
 import { groupHardwareUsage, summarizeHardwareUsage } from "../domain/hardware";
 
-export function HardwareSummary({ members, mates, geometryDesign, inline = false }: { members: ComponentMember[]; mates: Mate[]; geometryDesign?: GeometryDesign | null; inline?: boolean }) {
+export function HardwareSummary({ document, inline = false }: { document: ComponentDocument; inline?: boolean }) {
   const [hardwareOpen, setHardwareOpen] = useState(false);
-  const hardwareUsage = summarizeHardwareUsage(members, mates, geometryDesign);
+  const hardwareUsage = summarizeHardwareUsage(document.assembly.members, document.assembly.mates, document.geometryDesign, document);
   const hardwareGroups = groupHardwareUsage(hardwareUsage);
   const hardwareTotal = hardwareUsage.reduce((total, item) => total + item.quantity, 0);
   if (inline) return <section className="parameter-hardware" aria-label="五金用量统计">

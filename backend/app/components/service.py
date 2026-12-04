@@ -539,7 +539,10 @@ def _apply_interface_action(data: dict, action: TypedAction, *, document: Compon
         hardware = action.hardware.model_dump(exclude_unset=True)
         if hardware.get("mode") == "manual" and not hardware.get("items"):
             raise ComponentError(422, "INVALID_INTERFACE_HARDWARE")
-        hardware["items"] = [{**item, "name": item["name"].strip(), "specification": item["specification"].strip()} for item in hardware.get("items", [])]
+        hardware["items"] = [{
+            **({"category": item["category"].strip()} if item.get("category", "") and item["category"].strip() else {}),
+            "name": item["name"].strip(), "specification": item["specification"].strip(), "quantity": item["quantity"],
+        } for item in hardware.get("items", [])] if hardware["mode"] == "manual" else []
         if any(not item["name"] for item in hardware["items"]):
             raise ComponentError(422, "INVALID_INTERFACE_HARDWARE")
         interface["hardware"] = hardware
