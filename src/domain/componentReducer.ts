@@ -2,17 +2,20 @@ import { createComponentDocument, getInterface, hasInterface, samePartInterface 
 import { inferEnvelopeDimensions } from "./parameterMetrics.ts";
 import { assessInterfaceCompatibility } from "./interfaceCompatibility.ts";
 import { PRESET_INTERFACE_TYPES } from "./interfaceTypes.ts";
+import { parameterDefault } from "./parameterDefaults.ts";
 import type { ComponentDefinition, ComponentDocument, ComponentMember, ComponentPattern, ComponentPort, ComponentSlot, InterfaceSource, Mate, ParameterBinding } from "./component.ts";
 
 const PRESET_CONNECTION_TYPE_IDS = new Set<string>(PRESET_INTERFACE_TYPES.map(item => item.id));
 
 export type ComponentAction =
+  | { type: "model.restore"; model: Pick<ComponentDocument, "assembly" | "ports" | "bindings" | "patterns" | "slots"> }
   | { type: "reset" }
   | { type: "definition.patch"; patch: Partial<ComponentDefinition> }
   | { type: "member.add"; member: ComponentMember }
-  | { type: "member.patch"; id: string; patch: Partial<Pick<ComponentMember, "role" | "position" | "rotation" | "planarMovement" | "parameterValues">> }
+  | { type: "member.patch"; id: string; patch: Partial<Pick<ComponentMember, "role" | "position" | "rotation" | "planarMovement" | "parameterValues" | "interfaces" | "resolvedInterfaces">> }
   | { type: "member.remove"; id: string }
   | { type: "mate.add"; mate: Mate }
+  | { type: "mate.remove"; id: string }
   | { type: "slot.add"; slot: ComponentSlot }
   | { type: "slot.patch"; id: string; patch: { name?: string; required?: boolean; baseInterface?: InterfaceSource | null; memberId?: string | null; interfaceId?: string | null } }
   | { type: "slot.remove"; id: string }
@@ -34,6 +37,7 @@ export type ComponentAction =
 export function componentReducer(document: ComponentDocument, action: ComponentAction): ComponentDocument {
   const next = (patch: Partial<ComponentDocument>): ComponentDocument => ({ ...document, ...patch, revision: document.revision + 1 });
   switch (action.type) {
+    case "model.restore": return next(structuredClone(action.model));
     case "reset": return createComponentDocument();
     case "definition.patch":
       if (Object.entries(action.patch).every(([key, value]) => document.definition[key as keyof ComponentDefinition] === value)) return document;
@@ -116,15 +120,18 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
           item.from.memberId === mate.from.memberId && item.from.interfaceId === mate.from.interfaceId &&
           item.to.memberId === mate.to.memberId && item.to.interfaceId === mate.to.interfaceId
         ))) return document;
+      const used = (memberId: string, interfaceId: string) => document.assembly.mates.filter(item =>
+        item.from.memberId === memberId && item.from.interfaceId === interfaceId || item.to.memberId === memberId && item.to.interfaceId === interfaceId).length;
       const source = getInterface(document, mate.from), target = getInterface(document, mate.to);
       const sourceMember = document.assembly.members.find(member => member.id === mate.from.memberId);
       const targetMember = document.assembly.members.find(member => member.id === mate.to.memberId);
       if (assessInterfaceCompatibility(source, target, mate.relation, sourceMember, targetMember).status !== "compatible") return document;
-      const used = (memberId: string, interfaceId: string) => document.assembly.mates.filter(item =>
-        item.from.memberId === memberId && item.from.interfaceId === interfaceId || item.to.memberId === memberId && item.to.interfaceId === interfaceId).length;
-      if (!source?.mating || !target?.mating || used(mate.from.memberId, mate.from.interfaceId) >= source.mating.capacity || used(mate.to.memberId, mate.to.interfaceId) >= target.mating.capacity) return document;
+      if (!source?.mating || !target?.mating || used(mate.from.memberId, mate.from.interfaceId) > 0 || used(mate.to.memberId, mate.to.interfaceId) > 0 || used(mate.from.memberId, mate.from.interfaceId) >= source.mating.capacity || used(mate.to.memberId, mate.to.interfaceId) >= target.mating.capacity) return document;
       return next({ assembly: { ...document.assembly, mates: [...document.assembly.mates, structuredClone(mate)] } });
     }
+    case "mate.remove":
+      if (!document.assembly.mates.some(mate => mate.id === action.id)) return document;
+      return next({ assembly: { ...document.assembly, mates: document.assembly.mates.filter(mate => mate.id !== action.id) } });
     case "slot.add": {
       const slot = action.slot;
       if (!slot.id.trim() || !slot.name.trim() || document.slots.some(item => item.id === slot.id)) return document;
@@ -232,7 +239,7 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
       const lowerBound = integerBound ? Math.ceil(minimum) : minimum;
       const upperBound = integerBound ? Math.floor(maximum) : maximum;
       const value = action.value === null ? null : Math.min(upperBound, Math.max(lowerBound, integerBound ? Math.round(action.value) : action.value));
-      const parameters = document.parameters.map(parameter => parameter.id === action.id ? { ...parameter, value } : parameter);
+      const parameters = document.parameters.map(parameter => parameter.id === action.id ? { ...parameter, default: parameterDefault(parameter), value } : parameter);
       const updatedMembers = document.assembly.members.map(member => {
         const values = { ...member.parameterValues };
         for (const binding of document.bindings.filter(item => item.parameterId === action.id && item.memberId === member.id)) {
@@ -251,7 +258,7 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
       return next({ parameters, assembly: { ...document.assembly, members: updatedMembers } });
     case "parameter.add":
       if (!action.parameter.id.trim() || document.parameters.some(parameter => parameter.id === action.parameter.id) || !Number.isFinite(action.parameter.min) || !Number.isFinite(action.parameter.max) || !Number.isFinite(action.parameter.value ?? NaN) || action.parameter.min > action.parameter.max || action.parameter.value! < action.parameter.min || action.parameter.value! > action.parameter.max) return document;
-      return next({ parameters: [...document.parameters, structuredClone(action.parameter)] });
+      return next({ parameters: [...document.parameters, { ...structuredClone(action.parameter), default: action.parameter.default ?? action.parameter.value }] });
     case "parameter.remove":
       if (!document.parameters.some(parameter => parameter.id === action.id)) return document;
       return next({ parameters: document.parameters.filter(parameter => parameter.id !== action.id), bindings: document.bindings.filter(binding => binding.parameterId !== action.id), patterns: document.patterns.filter(pattern => pattern.countParameterId !== action.id && pattern.spacingParameterId !== action.id) });
@@ -294,14 +301,17 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
         const targetDefinition = target?.parameterDefinitions?.find(item => item.id === binding.memberParameterId && item.unit === parameter.unit && ["number", "integer"].includes(item.valueType));
         return targetDefinition ? [targetDefinition] : [];
       });
-      const min = Math.max(parameter.min, ...definitions.map(item => item.minimum ?? -Infinity));
-      const max = Math.min(parameter.max, ...definitions.map(item => item.maximum ?? Infinity));
+      const firstBinding = !document.bindings.some(binding => binding.id !== action.id && binding.parameterId === parameter.id);
+      const inheritedMin = firstBinding ? Math.min(parameter.min, definition.minimum ?? parameter.min) : parameter.min;
+      const inheritedMax = firstBinding ? Math.max(parameter.max, definition.maximum ?? parameter.max) : parameter.max;
+      const min = Math.max(inheritedMin, ...definitions.map(item => item.minimum ?? -Infinity));
+      const max = Math.min(inheritedMax, ...definitions.map(item => item.maximum ?? Infinity));
       const integerBound = definitions.some(item => item.valueType === "integer");
       const lowerBound = integerBound ? Math.ceil(min) : min;
       const upperBound = integerBound ? Math.floor(max) : max;
       if (lowerBound > upperBound) return document;
       const value = parameter.value === null ? null : Math.min(upperBound, Math.max(lowerBound, integerBound ? Math.round(parameter.value) : parameter.value));
-      const parameters = document.parameters.map(item => item.id === parameter.id ? { ...item, value } : item);
+      const parameters = document.parameters.map(item => item.id === parameter.id ? { ...item, ...(value !== item.value ? { default: parameterDefault(item) } : {}), min: inheritedMin, max: inheritedMax, value } : item);
       const assembly = { ...document.assembly, members: document.assembly.members.map(item => {
         const targetBindings = bindings.filter(binding => binding.parameterId === parameter.id && binding.memberId === item.id);
         if (!targetBindings.length || value === null) return item;
