@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { PackageCheck, X } from "lucide-react";
-import type { ComponentMember, ComponentPort, GeometryDesign, InterfaceSelection, Mate } from "../domain/component";
+import type { ComponentDocument, InterfaceSelection } from "../domain/component";
 import { groupHardwareUsage, summarizeHardwareUsage } from "../domain/hardware";
 import { auditHardwareSelection } from "../domain/hardwareSelection";
 
-export function HardwareSummary({ members, mates, geometryDesign, ports = [], inline = false, onSelectInterface }: { members: ComponentMember[]; mates: Mate[]; geometryDesign?: GeometryDesign | null; ports?: ComponentPort[]; inline?: boolean; onSelectInterface?: (selection: InterfaceSelection) => void }) {
+export function HardwareSummary({ document, inline = false, onSelectInterface }: { document: ComponentDocument; inline?: boolean; onSelectInterface?: (selection: InterfaceSelection) => void }) {
   const [hardwareOpen, setHardwareOpen] = useState(false);
-  const hardwareUsage = summarizeHardwareUsage(members, mates, geometryDesign);
+  const hardwareUsage = summarizeHardwareUsage(document.assembly.members, document.assembly.mates, document.geometryDesign, document);
   const hardwareGroups = groupHardwareUsage(hardwareUsage);
   const hardwareTotal = hardwareUsage.reduce((total, item) => total + item.quantity, 0);
-  const audit = auditHardwareSelection(members, mates, geometryDesign, ports);
+  const audit = auditHardwareSelection(document.assembly.members, document.assembly.mates, document.geometryDesign, document.ports);
   const statusPanel = <details className="hardware-selection-summary" aria-label="五金配置完成情况">
     <summary>五金配置 · {audit.pending > 0 ? `${audit.pending} 个待确认` : `${audit.total} 个节点已确认`}</summary>
     <p role="status">共 {audit.total} 个已连接节点：已指定 {audit.configured}，无需额外五金 {audit.notRequired}，待确认 {audit.pending}。</p>

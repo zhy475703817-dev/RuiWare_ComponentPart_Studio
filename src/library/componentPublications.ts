@@ -2,7 +2,7 @@ import type { ComponentDocument, ComponentMember } from "../domain/component.ts"
 import type { ValidationCheck } from "../domain/validation.ts";
 import type { PublishedTemplate } from "./publishedLibrary.ts";
 
-export type ComponentPublication = PublishedTemplate & { templateKind: "component"; document: ComponentDocument; checks: ValidationCheck[] };
+export type ComponentPublication = PublishedTemplate & { templateKind: "component"; document: ComponentDocument; instanceDocument?: ComponentDocument; checks: ValidationCheck[] };
 
 const messages: Record<string, string> = {
   AUTHORING_QUALIFICATION_REQUIRED: "当前修订尚未通过自动制作验收，请先处理失败项并完成复验。",
@@ -28,7 +28,7 @@ async function request(url: string, body?: unknown): Promise<ComponentPublicatio
 }
 
 export const publishComponentDraft = (draftId: string, expectedRevision: number) => request(`/api/component-drafts/${encodeURIComponent(draftId)}/publish`, { expectedRevision });
-export const fetchPublishedComponent = (publicationId: string) => request(`/api/published-components/${encodeURIComponent(publicationId)}`);
+export const fetchPublishedComponent = (publicationId: string, includeInstance = false) => request(`/api/published-components/${encodeURIComponent(publicationId)}${includeInstance ? "?includeInstance=true" : ""}`);
 
 export function componentPublicationMember(publication: ComponentPublication, id: string): ComponentMember {
   const { document } = publication;
@@ -60,15 +60,11 @@ export function componentPublicationMember(publication: ComponentPublication, id
     position: [0, 0, 0], rotation: [0, 0, 0],
     parameterValues: Object.fromEntries(document.parameters.filter(parameter => parameter.value !== null).map(parameter => [parameter.id, parameter.value!])),
     parameterDefinitions,
+    instanceDocument: structuredClone(publication.instanceDocument ?? document),
     interfaces: document.ports.flatMap(port => {
       const source = port.interface || document.assembly.members.find(member => member.id === port.source.memberId)?.interfaces.find(item => item.id === port.source.interfaceId);
       if (!source) return [];
-      const exposed: ComponentMember["interfaces"][number] = { ...structuredClone(source), id: port.id, name: port.name, tags: [...port.tags] };
-      for (const key of ["declarationMode", "interfaceType", "locatingType", "role", "geometryRefs", "parameterRefs", "description", "required", "connectionGender", "connectionTypeId", "connectableTypeIds", "interfaceSize", "connectionMethod", "mating", "hardware", "region"] as const) {
-        const value = source[key];
-        if (value !== undefined) exposed[key] = value as never;
-      }
-      return [exposed];
+      return [{ ...structuredClone(source), id: port.id, name: port.name, tags: [...port.tags] }];
     }),
   };
 }

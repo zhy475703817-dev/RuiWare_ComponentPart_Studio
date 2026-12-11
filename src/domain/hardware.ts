@@ -1,5 +1,5 @@
-import type { ComponentMember, GeometryDesign, HardwareItem, InterfaceHardware, Mate, PartInterface } from "./component";
-
+import type { ComponentDocument, ComponentMember, GeometryDesign, HardwareItem, InterfaceHardware, Mate, PartInterface } from "./component";
+import { resolveComponentComposition } from "./composition.ts";
 import { collectHardwareNodes } from "./hardwareNodes.ts";
 
 export type HardwareUsageLine = { category: string; name: string; specification: string; quantity: number };
@@ -56,8 +56,28 @@ function hardwareFor(item: PartInterface): HardwareUsageLine[] {
   }));
 }
 
-export function summarizeHardwareUsage(members: ComponentMember[], mates: Mate[], geometryDesign?: GeometryDesign | null): HardwareUsageLine[] {
-  const { nodes } = collectHardwareNodes(members, mates, geometryDesign);
+export function summarizeHardwareUsage(members: ComponentMember[], mates: Mate[], geometryDesign?: GeometryDesign | null, document?: ComponentDocument): HardwareUsageLine[] {
+  const compose = (scope: ComponentMember[], connections: Mate[], geometry: GeometryDesign | null | undefined, composition?: ComponentDocument, overrides: Record<string, unknown> = {}): { members: ComponentMember[]; mates: Mate[] } => {
+    const resolved = composition ? resolveComponentComposition(composition, overrides) : scope.map(member => ({ ...member, sourceMemberId: member.id, patternInstance: false, patternId: undefined }));
+    const repeated = [...connections];
+    // Match CAD expansion: only connections wholly inside a repeated group are copied.
+    if (composition && !geometry) for (const pattern of composition.patterns) {
+      for (const mate of connections.filter(item => pattern.memberIds.includes(item.from.memberId) && pattern.memberIds.includes(item.to.memberId))) {
+        for (const member of resolved.filter(item => item.patternInstance && item.patternId === pattern.id && item.sourceMemberId === mate.from.memberId)) {
+          const suffix = member.id.slice(mate.from.memberId.length);
+          repeated.push({ ...mate, id: mate.id + suffix, from: { ...mate.from, memberId: member.id }, to: { ...mate.to, memberId: mate.to.memberId + suffix } });
+        }
+      }
+    }
+    for (const member of resolved) if (member.instanceDocument) {
+      const nested = member.instanceDocument;
+      const physical = compose(nested.assembly.members, nested.assembly.mates, nested.geometryDesign, nested, member.parameterValues);
+      member.instanceDocument = { ...nested, assembly: { ...nested.assembly, members: physical.members, mates: physical.mates } };
+    }
+    return { members: resolved, mates: repeated };
+  };
+  const physical = compose(members, mates, geometryDesign, document);
+  const { nodes } = collectHardwareNodes(physical.members, physical.mates, geometryDesign);
   const totals = new Map<string, HardwareUsageLine>();
   for (const node of nodes) {
     const interfaces = node.declarations.map(endpoint => endpoint.item);

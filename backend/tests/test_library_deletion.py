@@ -91,6 +91,25 @@ class PublishedStorageDeletionTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "CLEANUP_KIND_NOT_ALLOWED")
         self.assertFalse(client.deleted)
 
+    def test_delete_component_removes_only_verified_package_and_metadata_pair(self):
+        storage, client = self.storage("component")
+        record = storage.record("component", "pub-1")
+
+        storage.delete_component(record, expected_sha256=record.publication.sha256)
+
+        self.assertEqual({key for key, _ in client.deleted}, {
+            "publishers/account/pub-1/template.rwpart", "publishers/account/pub-1/metadata.json"})
+        self.assertFalse(client.objects)
+
+    def test_delete_component_accepts_nested_publisher_prefix(self):
+        object_key = "publishers/account/workspace/writer/pub-1/template.rwpart"
+        storage, client = self.storage("component", object_key=object_key)
+        record = storage.record("component", "pub-1")
+
+        storage.delete_component(record, expected_sha256=record.publication.sha256)
+
+        self.assertFalse(client.objects)
+
     def test_delete_refuses_package_changed_after_scan(self):
         storage, client = self.storage()
         record = storage.record("part", "pub-1")

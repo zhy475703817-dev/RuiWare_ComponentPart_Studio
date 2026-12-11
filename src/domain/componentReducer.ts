@@ -2,12 +2,13 @@ import { createComponentDocument, getInterface, hasInterface, samePartInterface 
 import { inferEnvelopeDimensions } from "./parameterMetrics.ts";
 import { assessInterfaceCompatibility } from "./interfaceCompatibility.ts";
 import { defaultConnectableTypeIds, PRESET_INTERFACE_TYPES } from "./interfaceTypes.ts";
-import type { BraceGenerationRule, ComponentDefinition, ComponentDocument, ComponentMember, ComponentPattern, ComponentPort, ComponentSlot, InterfaceSource, Mate, ParameterBinding } from "./component.ts";
+import type { ComponentDefinition, ComponentDocument, ComponentMember, ComponentPattern, ComponentPort, ComponentSlot, InterfaceSource, Mate, ParameterBinding } from "./component.ts";
 
 const PRESET_CONNECTION_TYPE_IDS = new Set<string>(PRESET_INTERFACE_TYPES.map(item => item.id));
 
 export type ComponentAction =
-  | { type: "model.restore"; model: Pick<ComponentDocument, "assembly" | "ports" | "bindings" | "patterns" | "slots"> & { braceGenerationRules?: BraceGenerationRule[] } }
+  | { type: "model.restore"; model: Pick<ComponentDocument, "assembly" | "ports" | "bindings" | "patterns" | "slots" | "braceGenerationRules"> &
+      Partial<Pick<ComponentDocument, "parameters" | "interfaceTypes">> }
   | { type: "reset" }
   | { type: "definition.patch"; patch: Partial<ComponentDefinition> }
   | { type: "member.add"; member: ComponentMember }
@@ -238,15 +239,14 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
     case "interface.hardware.set": {
       const member = document.assembly.members.find(item => item.id === action.memberId);
       const target = member?.interfaces.find(item => item.id === action.interfaceId);
-      const { mode, items = [] } = action.hardware;
+      const { mode, items = [], note, scenarioId } = action.hardware;
       if (!member || !target || !["auto", "manual", "none"].includes(mode) || items.length > 50
+        || (note != null && (typeof note !== "string" || note.length > 65536)) || (scenarioId != null && (typeof scenarioId !== "string" || scenarioId.length > 120))
         || items.some(item => !item.name.trim() || item.name.trim().length > 80 || (item.category?.trim().length || 0) > 80 || item.specification.length > 120 || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 10000)
         || mode === "manual" && items.length === 0) return document;
-      if (action.hardware.scenarioId !== undefined && (typeof action.hardware.scenarioId !== "string" || action.hardware.scenarioId.length > 80)
-        || action.hardware.note !== undefined && (typeof action.hardware.note !== "string" || action.hardware.note.length > 500)) return document;
       const hardware = { mode, items: mode === "manual" ? items.map(item => ({ ...(item.category?.trim() ? { category: item.category.trim() } : {}), name: item.name.trim(), specification: item.specification.trim(), quantity: item.quantity })) : [],
-        ...(action.hardware.scenarioId !== undefined ? { scenarioId: action.hardware.scenarioId.trim() } : {}),
-        ...(action.hardware.note !== undefined ? { note: action.hardware.note.trim() } : {}) };
+        ...(action.hardware.scenarioId !== undefined ? { scenarioId: scenarioId?.trim() ?? null } : {}),
+        ...(action.hardware.note !== undefined ? { note: note?.trim() ?? null } : {}) };
       if (JSON.stringify(target.hardware) === JSON.stringify(hardware)) return document;
       const interfaces = member.interfaces.map(item => item.id === target.id ? { ...item, hardware } : item);
       const ports = document.ports.map(port => port.source.memberId === member.id && port.source.interfaceId === target.id

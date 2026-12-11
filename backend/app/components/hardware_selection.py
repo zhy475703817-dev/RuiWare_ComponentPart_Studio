@@ -153,6 +153,12 @@ def audit_hardware_selection(document):
         for member in scope:
             if member.get("instanceDocument"):
                 visit(member["instanceDocument"], [*prefix, member["id"]], next_ancestors)
+                for item in member["interfaces"]:
+                    if (item.get("hardware") or {}).get("mode", "auto") == "auto":
+                        continue
+                    endpoint = resolve(scope, {"path": [member["id"]], "interfaceId": item["id"]}, prefix)
+                    if endpoint and endpoint["key"] in connected:
+                        ensure(endpoint)
     visit(document, [], set())
     groups = {}
     for key, items in definitions.items():

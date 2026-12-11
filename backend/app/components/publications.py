@@ -1,5 +1,6 @@
 """Shared component releases. SQLite snapshots are retries, never the public library."""
 from functools import wraps
+from copy import deepcopy
 import base64
 import hashlib
 from io import BytesIO
@@ -92,6 +93,33 @@ class ComponentPublications:
     def detail(self, publication_id: str) -> dict:
         payload, metadata = self._package(publication_id)
         return self._parse_package(payload, metadata)
+
+    def instance_document(self, publication: dict, cache=None) -> dict:
+        """Resolve pinned child documents without changing the published document or its certificate."""
+        loaded = {publication['publicationId']: publication}
+
+        def expand(document, ancestors):
+            document = deepcopy(document)
+            for member in document['assembly']['members']:
+                reference = member['template']
+                if reference.get('templateKind', 'part') != 'component':
+                    continue
+                identifier = reference['publicationId']
+                if identifier in ancestors or len(ancestors) >= 16:
+                    raise ComponentError(422, 'COMPONENT_REFERENCE_INVALID')
+                if identifier not in loaded:
+                    cached = cache.publication(identifier, kind='component') if cache else None
+                    payload = cache.package(cached) if cached else None
+                    loaded[identifier] = (self._parse_package(payload, cached.model_dump(exclude_unset=True))
+                                          if payload is not None else self.detail(identifier))
+                child = loaded[identifier]
+                if (any(child[key] != reference[key] for key in ('templateId', 'version'))
+                        or child['sha256'].lower() != reference['sha256'].lower()):
+                    raise ComponentError(422, 'COMPONENT_REFERENCE_INVALID')
+                member['instanceDocument'] = expand(member.get('instanceDocument') or child['document'], (*ancestors, identifier))
+            return document
+
+        return expand(publication['document'], (publication['publicationId'],))
 
     @staticmethod
     def _parse_package(payload: bytes, metadata: dict) -> dict:

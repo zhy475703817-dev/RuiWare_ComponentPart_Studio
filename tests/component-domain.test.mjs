@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Box3, Vector3 } from 'three';
 import { createComponentDocument } from '../src/domain/component.ts';
@@ -6,7 +7,7 @@ import { placeNextMember } from '../src/domain/assemblyPlacement.ts';
 import { componentReducer } from '../src/domain/componentReducer.ts';
 import { validateComponent } from '../src/domain/validation.ts';
 import { serializeComponent } from '../src/domain/serialization.ts';
-import { deriveComponentMetrics, effectiveParameterBounds } from '../src/domain/parameterMetrics.ts';
+import { deriveComponentMetrics, effectiveParameterBounds, inferEnvelopeDimensions } from '../src/domain/parameterMetrics.ts';
 import { resolveComponentComposition } from '../src/domain/composition.ts';
 import { interfacesCompatible } from '../src/domain/interfaceCompatibility.ts';
 import { groupHardwareUsage, summarizeHardwareUsage } from '../src/domain/hardware.ts';
@@ -20,6 +21,32 @@ const member = id => ({
   } }],
 });
 const source = memberId => ({ memberId, interfaceId: 'face.left' });
+
+test('组件动作按共享契约舍入、约束并清理引用', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/component-actions-v1.json', import.meta.url), 'utf-8'));
+  let { document } = fixture;
+  for (const step of fixture.steps) {
+    const revision = document.revision + (step.revisionDelta ?? 1);
+    document = componentReducer(document, step.action);
+    const values = Object.fromEntries(document.assembly.members.map(member => [member.id, member.parameterValues]));
+    // JSON treats negative zero and zero as the same numeric value.
+    assert.deepEqual(JSON.parse(JSON.stringify(values)), step.values, JSON.stringify(step.action));
+    assert.equal(document.revision, revision);
+    if (step.bounds) {
+      const parameter = document.parameters.find(item => item.id === 'componentLength');
+      const { min, max } = effectiveParameterBounds(parameter, document.bindings, document.assembly.members);
+      assert.deepEqual([min, max], step.bounds);
+    }
+    if (step.inferredLength !== undefined) {
+      assert.equal(inferEnvelopeDimensions(document.parameters, document.assembly.members, document.patterns).length, step.inferredLength);
+    }
+    if (step.removedReferences) {
+      assert.deepEqual(document.ports, []);
+      assert.deepEqual(document.patterns, []);
+      assert.deepEqual(document.bindings.map(binding => binding.id), ['offset.binding', 'travel.binding']);
+    }
+  }
+});
 
 test('撑杆规则允许共用立柱，制作预检查拒绝重复原型、错误孔位格式及斜撑孔距单位', () => {
   const draft = createComponentDocument();
@@ -180,6 +207,16 @@ test('接口五金配置随草稿保存，并按已连接接口汇总去重用�
 });
 
 const hardwareMember = (id, hardware) => ({ ...member(id), interfaces: [{ ...member(id).interfaces[0], connectionTypeId: 'bolt.female.v1', hardware }] });
+test('编辑五金保留场景和说明，并同步到公开接口', () => {
+  const document = createComponentDocument();
+  document.assembly.members = [member('a')];
+  document.ports = [{ id: 'public', name: '安装面', tags: [], source: source('a') }];
+  const hardware = { mode: 'manual', items: [{ name: '螺栓', specification: 'M8', quantity: 2 }], note: '用户确认的默认套件', scenarioId: 'bolt-through' };
+  const updated = componentReducer(document, { type: 'interface.hardware.set', memberId: 'a', interfaceId: 'face.left', hardware });
+  assert.deepEqual(updated.assembly.members[0].interfaces[0].hardware, hardware);
+  assert.deepEqual(updated.ports[0].interface.hardware, hardware);
+  assert.equal(JSON.parse(serializeComponent(updated)).stages.assembly.members[0].interfaces[0].hardware.note, hardware.note);
+});
 const hardwareKit = quantity => ({ mode: 'manual', items: [
   { category: '螺栓', name: '六角螺栓', specification: '已配置螺栓', quantity },
   { category: '螺母', name: '六角螺母', specification: '配套', quantity: 1 },
@@ -247,6 +284,28 @@ test('子组件实例分别累加，父级深层连接及导出接口与内部�
   const usage = summarizeHardwareUsage(parts, [], hardwareGeometry([relation, deep]));
   assert.equal(usage.reduce((sum, item) => sum + item.quantity, 0), 8);
   assert.equal(usage.find(item => item.category === '螺栓').quantity, 2);
+});
+
+test('子组件五金统计应用阵列和实例数量覆盖，内部共用节点按实例计数', () => {
+  const nested = createComponentDocument();
+  nested.parameters = [{ id: 'count', label: '数量', value: 2, unit: '个', min: 1, max: 10 }, { id: 'spacing', label: '间距', value: 100, unit: 'mm', min: 1, max: 1000 }];
+  nested.assembly.members = [hardwareMember('a', hardwareKit(1)), hardwareMember('b', hardwareKit(1))];
+  nested.assembly.mates = [{ id: 'pair', from: source('a'), to: source('b'), relation: '贴合', offset: 0 }];
+  nested.patterns = [{ id: 'pairs', label: '连接组', memberIds: ['a', 'b'], countParameterId: 'count', spacingParameterId: 'spacing', axis: 'x' }];
+  const instance = { ...member('nested'), template: { ...template, templateKind: 'component' }, parameterValues: { count: 3 }, instanceDocument: nested };
+  assert.equal(summarizeHardwareUsage([instance], []).find(item => item.category === '螺栓').quantity, 3);
+  assert.equal(nested.parameters[0].value, 2);
+  assert.equal(summarizeHardwareUsage(nested.assembly.members, nested.assembly.mates, null, nested).find(item => item.category === '螺栓').quantity, 2);
+});
+
+test('子组件公开接口的五金修改应用到内部连接，无需额外外部连接', () => {
+  const nested = createComponentDocument();
+  nested.assembly.members = [hardwareMember('a', hardwareKit(1)), hardwareMember('b', hardwareKit(1))];
+  nested.assembly.mates = [{ id: 'pair', from: source('a'), to: source('b'), relation: '贴合', offset: 0 }];
+  nested.ports = [{ id: 'mount', name: '安装面', tags: [], source: source('a') }];
+  const instance = { ...member('nested'), interfaces: [{ ...member('a').interfaces[0], id: 'mount', hardware: hardwareKit(5) }], instanceDocument: nested };
+  assert.equal(summarizeHardwareUsage([instance], []).find(item => item.category === '螺栓').quantity, 5);
+  assert.equal(nested.assembly.members[0].interfaces[0].hardware.items[0].quantity, 1);
 });
 
 test('嵌套组件的自定义接口类型目录可合并且名称冲突会拒绝', () => {

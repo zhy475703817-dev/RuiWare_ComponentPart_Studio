@@ -1,0 +1,3562 @@
+{
+  "schemaVersion": "component-1.1",
+  "templateKind": "component",
+  "revision": 18,
+  "unitSystem": "mm-kg-s",
+  "coordinateSystem": "right-handed-z-up",
+  "definition": {
+    "name": "HIPPO 双梁钢层板组件",
+    "code": "RW-COMP-HIPPO-SHELF-001",
+    "category": "货架组件",
+    "description": "由一块2 mm钢层板和前后两根HIPPO横梁组成的单层承托单元；默认层板820×420 mm，宽度740–900 mm联动，深度及来源截面固定。",
+    "projectCode": "HIPPO-SHELF-20261204",
+    "owner": "",
+    "organization": "",
+    "searchTags": [
+      "HIPPO",
+      "双梁层板",
+      "钢层板",
+      "宽度联动",
+      "焊接承托",
+      "M8安装"
+    ],
+    "partConnectionType": "焊接",
+    "partConnectionCustom": "",
+    "componentConnectionType": "螺栓连接",
+    "componentConnectionCustom": "",
+    "designConstraints": "层板宽740–900 mm，默认820 mm；两根横梁长度必须等于层板宽度。板深固定420 mm，板厚固定2 mm。来源支承带中心固定±195 mm，不开放深度联动。保持一板两梁及两处焊接贴合；保留全部8个来源安装孔，不放宽来源参数限制。整体外包络按真实CAD测量。无额定承载声明；承载、挠度、焊缝及外部紧固件强度另行工程验算。 实际CAD板轮廓Y=-25..395 mm，底面中心Y=185 mm；将层板沿Y移-185 mm，使实体居中，前后梁实际支承中心Y=±195 mm。保留来源接口，采用真实板底面及有依据的面内偏移联动。 真实装配外包络820×431.5×78.5 mm；宽度验收740–900 mm，整体深度431.5 mm与高度78.5 mm固定。",
+    "evidenceFiles": [
+      {
+        "id": "hippo-shelf-design",
+        "fileName": "2026-12-04-hippo-shelf.md",
+        "mediaType": "text/markdown",
+        "size": 3066,
+        "sha256": "717850bcf1874e8ef09560f423ae7b84af9ff1cd9afa198885e5b996e41e74c8",
+        "dataUrl": null
+      }
+    ],
+    "connectionForms": {
+      "internal": {
+        "mode": "preset",
+        "value": "焊接",
+        "details": "层板前后两条真实支承带与对应横梁上翼缘贴合；焊缝规格需工程验算确认。"
+      },
+      "interComponent": {
+        "mode": "preset",
+        "value": "螺栓连接",
+        "details": "继承两根横梁共8个真实安装孔接口，M8标称紧固件；孔宽10 mm、槽长30 mm、成对孔距36 mm；外部安装五金由上层装配计入。"
+      }
+    },
+    "evidence": []
+  },
+  "assembly": {
+    "members": [
+      {
+        "id": "e2251f21-798a-4ba8-90cb-d6b601598348",
+        "name": "hippo-04",
+        "code": "RW-HIPPO-04",
+        "role": "钢层板",
+        "template": {
+          "publicationId": "version-5da7f31ef274",
+          "templateId": "draft-916fdfd403ba",
+          "version": 1,
+          "sha256": "0b00ce2d331af4cdb471ddff9adda179ac06b10de9939b6a25a36c5e413a69e9"
+        },
+        "position": [
+          2.0022848304602154e-13,
+          -185.0,
+          76.50000000000003
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "parameterValues": {
+          "length": 2.0,
+          "sectionWidth": 820.0000000000005,
+          "sectionHeight": 420.0
+        },
+        "parameterDefinitions": [
+          {
+            "id": "length",
+            "label": "挤出厚度",
+            "unit": "mm",
+            "valueType": "number",
+            "minimum": 2.0,
+            "maximum": 2.0,
+            "default": 2.0,
+            "allowedValues": [
+              2.0
+            ]
+          },
+          {
+            "id": "sectionWidth",
+            "label": "隔板宽度",
+            "unit": "mm",
+            "valueType": "number",
+            "minimum": 100.0,
+            "maximum": 2000.0,
+            "default": 820.0,
+            "allowedValues": []
+          },
+          {
+            "id": "sectionHeight",
+            "label": "隔板深度",
+            "unit": "mm",
+            "valueType": "number",
+            "minimum": 100.0,
+            "maximum": 1200.0,
+            "default": 420.0,
+            "allowedValues": []
+          }
+        ],
+        "resolvedInterfaces": [
+          {
+            "id": "interface.support.front",
+            "sourceInterfaceId": "interface.support.front",
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "part.endFace.start"
+            ],
+            "parameterRefs": [
+              "sectionWidth",
+              "sectionHeight",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": -195.0,
+              "uSpan": 820.0000000000005,
+              "vSpan": 30.0
+            },
+            "sourceFeatureRuleId": null,
+            "sourceFeatureId": null
+          },
+          {
+            "id": "interface.support.back",
+            "sourceInterfaceId": "interface.support.back",
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "part.endFace.start"
+            ],
+            "parameterRefs": [
+              "sectionWidth",
+              "sectionHeight",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 195.0,
+              "uSpan": 820.0000000000005,
+              "vSpan": 30.0
+            },
+            "sourceFeatureRuleId": null,
+            "sourceFeatureId": null
+          }
+        ],
+        "interfaces": [
+          {
+            "id": "interface.support.front",
+            "name": "前横梁支承带",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "part.endFace.start"
+            ],
+            "parameterRefs": [
+              "sectionWidth",
+              "sectionHeight",
+              "thickness"
+            ],
+            "description": "隔板底面820x30 mm区域，与hippo-02横梁上翼缘支承带贴合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "-z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "plane-contact",
+              "role": "surface",
+              "connectionMethod": "welded",
+              "dimensions": {},
+              "allowedRelations": [
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": -195.0,
+              "uSpan": 820.0000000000005,
+              "vSpan": 30.0
+            }
+          },
+          {
+            "id": "interface.support.back",
+            "name": "后横梁支承带",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "part.endFace.start"
+            ],
+            "parameterRefs": [
+              "sectionWidth",
+              "sectionHeight",
+              "thickness"
+            ],
+            "description": "隔板底面820x30 mm区域，与hippo-02横梁上翼缘支承带贴合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "-z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "plane-contact",
+              "role": "surface",
+              "connectionMethod": "welded",
+              "dimensions": {},
+              "allowedRelations": [
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 195.0,
+              "uSpan": 820.0000000000005,
+              "vSpan": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "name": "hippo-02",
+        "code": "RW-HIPPO-02",
+        "role": "前横梁",
+        "template": {
+          "publicationId": "version-60f750688bbd",
+          "templateId": "draft-94df42ba6c59",
+          "version": 1,
+          "sha256": "417ff5cafc37d0ccfca7e9f39df301745e6093b061a1e2f36b7974c87f7d0f30"
+        },
+        "position": [
+          -410.0000000000002,
+          -195.0,
+          38.25000000000001
+        ],
+        "rotation": [
+          1.5707963267948963,
+          1.5707963267948966,
+          0.0
+        ],
+        "parameterValues": {
+          "length": 820.0000000000005
+        },
+        "parameterDefinitions": [
+          {
+            "id": "length",
+            "label": "横梁长度",
+            "unit": "mm",
+            "valueType": "number",
+            "minimum": 600.0,
+            "maximum": 3000.0,
+            "default": 820.0,
+            "allowedValues": []
+          }
+        ],
+        "resolvedInterfaces": [
+          {
+            "id": "interface.endA.left.mount_face.001",
+            "sourceInterfaceId": "interface.endA.left",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endA.left",
+            "sourceFeatureId": "mount.endA.left.mount_face.001"
+          },
+          {
+            "id": "interface.endA.right.mount_face.001",
+            "sourceInterfaceId": "interface.endA.right",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endA.right",
+            "sourceFeatureId": "mount.endA.right.mount_face.001"
+          },
+          {
+            "id": "interface.endB.left.mount_face.001",
+            "sourceInterfaceId": "interface.endB.left",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endB.left",
+            "sourceFeatureId": "mount.endB.left.mount_face.001"
+          },
+          {
+            "id": "interface.endB.right.mount_face.001",
+            "sourceInterfaceId": "interface.endB.right",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endB.right",
+            "sourceFeatureId": "mount.endB.right.mount_face.001"
+          },
+          {
+            "id": "interface.shelf.support",
+            "sourceInterfaceId": "interface.shelf.support",
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "beam.face.support"
+            ],
+            "parameterRefs": [
+              "length",
+              "sectionHeight"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 410.0000000000002,
+              "uSpan": 30.0,
+              "vSpan": 820.0000000000005
+            },
+            "sourceFeatureRuleId": null,
+            "sourceFeatureId": null
+          }
+        ],
+        "interfaces": [
+          {
+            "id": "interface.endA.left.mount_face.001",
+            "name": "A端左侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与立柱两列10x30安装槽之一同轴配合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endA.right.mount_face.001",
+            "name": "A端右侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与立柱两列10x30安装槽之一同轴配合；孔距36 mm。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endB.left.mount_face.001",
+            "name": "B端左侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与另一立柱的10x30安装槽同轴配合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endB.right.mount_face.001",
+            "name": "B端右侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与另一立柱的10x30安装槽同轴配合；孔距36 mm。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.shelf.support",
+            "name": "层板焊接支承带",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "beam.face.support"
+            ],
+            "parameterRefs": [
+              "length",
+              "sectionHeight"
+            ],
+            "description": "在C型横梁上翼缘居中定义30x820 mm支承区域，与hippo-04层板底部支承带贴合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "plane-contact",
+              "role": "surface",
+              "connectionMethod": "welded",
+              "dimensions": {},
+              "allowedRelations": [
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 410.0000000000002,
+              "uSpan": 30.0,
+              "vSpan": 820.0000000000005
+            }
+          }
+        ]
+      },
+      {
+        "id": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+        "name": "hippo-02",
+        "code": "RW-HIPPO-02",
+        "role": "后横梁",
+        "template": {
+          "publicationId": "version-60f750688bbd",
+          "templateId": "draft-94df42ba6c59",
+          "version": 1,
+          "sha256": "417ff5cafc37d0ccfca7e9f39df301745e6093b061a1e2f36b7974c87f7d0f30"
+        },
+        "position": [
+          -410.0000000000002,
+          195.0,
+          38.25000000000001
+        ],
+        "rotation": [
+          1.5707963267948963,
+          1.5707963267948966,
+          0.0
+        ],
+        "parameterValues": {
+          "length": 820.0000000000005
+        },
+        "parameterDefinitions": [
+          {
+            "id": "length",
+            "label": "横梁长度",
+            "unit": "mm",
+            "valueType": "number",
+            "minimum": 600.0,
+            "maximum": 3000.0,
+            "default": 820.0,
+            "allowedValues": []
+          }
+        ],
+        "resolvedInterfaces": [
+          {
+            "id": "interface.endA.left.mount_face.001",
+            "sourceInterfaceId": "interface.endA.left",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endA.left",
+            "sourceFeatureId": "mount.endA.left.mount_face.001"
+          },
+          {
+            "id": "interface.endA.right.mount_face.001",
+            "sourceInterfaceId": "interface.endA.right",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endA.right",
+            "sourceFeatureId": "mount.endA.right.mount_face.001"
+          },
+          {
+            "id": "interface.endB.left.mount_face.001",
+            "sourceInterfaceId": "interface.endB.left",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endB.left",
+            "sourceFeatureId": "mount.endB.left.mount_face.001"
+          },
+          {
+            "id": "interface.endB.right.mount_face.001",
+            "sourceInterfaceId": "interface.endB.right",
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            },
+            "sourceFeatureRuleId": "mount.endB.right",
+            "sourceFeatureId": "mount.endB.right.mount_face.001"
+          },
+          {
+            "id": "interface.shelf.support",
+            "sourceInterfaceId": "interface.shelf.support",
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "beam.face.support"
+            ],
+            "parameterRefs": [
+              "length",
+              "sectionHeight"
+            ],
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 410.0000000000002,
+              "uSpan": 30.0,
+              "vSpan": 820.0000000000005
+            },
+            "sourceFeatureRuleId": null,
+            "sourceFeatureId": null
+          }
+        ],
+        "interfaces": [
+          {
+            "id": "interface.endA.left.mount_face.001",
+            "name": "A端左侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与立柱两列10x30安装槽之一同轴配合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endA.right.mount_face.001",
+            "name": "A端右侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与立柱两列10x30安装槽之一同轴配合；孔距36 mm。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 40.0,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endB.left.mount_face.001",
+            "name": "B端左侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与另一立柱的10x30安装槽同轴配合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": -18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.endB.right.mount_face.001",
+            "name": "B端右侧M8安装孔",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "featureDerived",
+            "interfaceType": "connecting",
+            "geometryRefs": [
+              "mount.face"
+            ],
+            "parameterRefs": [
+              "length",
+              "thickness"
+            ],
+            "description": "与另一立柱的10x30安装槽同轴配合；孔距36 mm。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "rack-fastener-m8-v1",
+              "role": "M8-clearance",
+              "connectionMethod": "bolted",
+              "dimensions": {
+                "fastenerDiameter": {
+                  "nominal": 8.0,
+                  "lowerTolerance": -0.1,
+                  "upperTolerance": 0.1,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "clearanceWidth": {
+                  "nominal": 10.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "slotLength": {
+                  "nominal": 30.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                },
+                "pairPitch": {
+                  "nominal": 36.0,
+                  "lowerTolerance": -0.2,
+                  "upperTolerance": 0.2,
+                  "unit": "mm",
+                  "parameterRef": null
+                }
+              },
+              "allowedRelations": [
+                "同轴",
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 18.0,
+              "vStart": 780.0000000000005,
+              "uSpan": 10.0,
+              "vSpan": 10.0
+            }
+          },
+          {
+            "id": "interface.shelf.support",
+            "name": "层板焊接支承带",
+            "type": "plane",
+            "tags": [],
+            "declarationMode": "staticGeometry",
+            "interfaceType": "supporting",
+            "geometryRefs": [
+              "beam.face.support"
+            ],
+            "parameterRefs": [
+              "length",
+              "sectionHeight"
+            ],
+            "description": "在C型横梁上翼缘居中定义30x820 mm支承区域，与hippo-04层板底部支承带贴合。",
+            "required": true,
+            "referenceFrame": {
+              "originRef": null,
+              "axis": "z"
+            },
+            "mating": {
+              "version": 1,
+              "family": "plane-contact",
+              "role": "surface",
+              "connectionMethod": "welded",
+              "dimensions": {},
+              "allowedRelations": [
+                "贴合"
+              ],
+              "capacity": 1
+            },
+            "region": {
+              "mode": "rectangle",
+              "uStart": 0.0,
+              "vStart": 410.0000000000002,
+              "uSpan": 30.0,
+              "vSpan": 820.0000000000005
+            }
+          }
+        ]
+      }
+    ],
+    "mates": [
+      {
+        "id": "4d31ac71-6b60-4952-ab87-ec28c4360e44",
+        "from": {
+          "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+          "interfaceId": "interface.support.front"
+        },
+        "to": {
+          "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+          "interfaceId": "interface.shelf.support"
+        },
+        "relation": "贴合",
+        "offset": 0.0
+      },
+      {
+        "id": "b80fbf52-2cbc-49ff-b21d-a450794fe6c6",
+        "from": {
+          "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+          "interfaceId": "interface.support.back"
+        },
+        "to": {
+          "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+          "interfaceId": "interface.shelf.support"
+        },
+        "relation": "贴合",
+        "offset": 0.0
+      }
+    ]
+  },
+  "ports": [
+    {
+      "id": "front-endA.left",
+      "name": "前横梁 / A端左侧M8安装孔",
+      "source": {
+        "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "interfaceId": "interface.endA.left.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "前横梁"
+      ],
+      "interface": {
+        "id": "interface.endA.left.mount_face.001",
+        "name": "A端左侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与立柱两列10x30安装槽之一同轴配合。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": -18.0,
+          "vStart": 40.0,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "front-endA.right",
+      "name": "前横梁 / A端右侧M8安装孔",
+      "source": {
+        "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "interfaceId": "interface.endA.right.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "前横梁"
+      ],
+      "interface": {
+        "id": "interface.endA.right.mount_face.001",
+        "name": "A端右侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与立柱两列10x30安装槽之一同轴配合；孔距36 mm。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": 18.0,
+          "vStart": 40.0,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "front-endB.left",
+      "name": "前横梁 / B端左侧M8安装孔",
+      "source": {
+        "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "interfaceId": "interface.endB.left.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "前横梁"
+      ],
+      "interface": {
+        "id": "interface.endB.left.mount_face.001",
+        "name": "B端左侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与另一立柱的10x30安装槽同轴配合。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": -18.0,
+          "vStart": 780.0000000000005,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "front-endB.right",
+      "name": "前横梁 / B端右侧M8安装孔",
+      "source": {
+        "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "interfaceId": "interface.endB.right.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "前横梁"
+      ],
+      "interface": {
+        "id": "interface.endB.right.mount_face.001",
+        "name": "B端右侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与另一立柱的10x30安装槽同轴配合；孔距36 mm。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": 18.0,
+          "vStart": 780.0000000000005,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "back-endA.left",
+      "name": "后横梁 / A端左侧M8安装孔",
+      "source": {
+        "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+        "interfaceId": "interface.endA.left.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "后横梁"
+      ],
+      "interface": {
+        "id": "interface.endA.left.mount_face.001",
+        "name": "A端左侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与立柱两列10x30安装槽之一同轴配合。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": -18.0,
+          "vStart": 40.0,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "back-endA.right",
+      "name": "后横梁 / A端右侧M8安装孔",
+      "source": {
+        "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+        "interfaceId": "interface.endA.right.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "后横梁"
+      ],
+      "interface": {
+        "id": "interface.endA.right.mount_face.001",
+        "name": "A端右侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与立柱两列10x30安装槽之一同轴配合；孔距36 mm。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": 18.0,
+          "vStart": 40.0,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "back-endB.left",
+      "name": "后横梁 / B端左侧M8安装孔",
+      "source": {
+        "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+        "interfaceId": "interface.endB.left.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "后横梁"
+      ],
+      "interface": {
+        "id": "interface.endB.left.mount_face.001",
+        "name": "B端左侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与另一立柱的10x30安装槽同轴配合。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": -18.0,
+          "vStart": 780.0000000000005,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    },
+    {
+      "id": "back-endB.right",
+      "name": "后横梁 / B端右侧M8安装孔",
+      "source": {
+        "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+        "interfaceId": "interface.endB.right.mount_face.001"
+      },
+      "tags": [
+        "M8安装",
+        "外部连接",
+        "后横梁"
+      ],
+      "interface": {
+        "id": "interface.endB.right.mount_face.001",
+        "name": "B端右侧M8安装孔",
+        "type": "plane",
+        "tags": [],
+        "declarationMode": "featureDerived",
+        "interfaceType": "connecting",
+        "geometryRefs": [
+          "mount.face"
+        ],
+        "parameterRefs": [
+          "length",
+          "thickness"
+        ],
+        "description": "与另一立柱的10x30安装槽同轴配合；孔距36 mm。",
+        "required": true,
+        "referenceFrame": {
+          "originRef": null,
+          "axis": "z"
+        },
+        "mating": {
+          "version": 1,
+          "family": "rack-fastener-m8-v1",
+          "role": "M8-clearance",
+          "connectionMethod": "bolted",
+          "dimensions": {
+            "fastenerDiameter": {
+              "nominal": 8.0,
+              "lowerTolerance": -0.1,
+              "upperTolerance": 0.1,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "clearanceWidth": {
+              "nominal": 10.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "slotLength": {
+              "nominal": 30.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            },
+            "pairPitch": {
+              "nominal": 36.0,
+              "lowerTolerance": -0.2,
+              "upperTolerance": 0.2,
+              "unit": "mm",
+              "parameterRef": null
+            }
+          },
+          "allowedRelations": [
+            "同轴",
+            "贴合"
+          ],
+          "capacity": 1
+        },
+        "region": {
+          "mode": "rectangle",
+          "uStart": 18.0,
+          "vStart": 780.0000000000005,
+          "uSpan": 10.0,
+          "vSpan": 10.0
+        }
+      }
+    }
+  ],
+  "interfaceTypes": [],
+  "slots": [
+    {
+      "id": "slot-deck",
+      "name": "钢层板",
+      "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+      "required": true,
+      "baseInterface": {
+        "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+        "interfaceId": "interface.shelf.support"
+      },
+      "interfaceId": "interface.support.front"
+    },
+    {
+      "id": "slot-front",
+      "name": "前横梁",
+      "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+      "required": true,
+      "baseInterface": {
+        "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+        "interfaceId": "interface.support.front"
+      },
+      "interfaceId": "interface.shelf.support"
+    },
+    {
+      "id": "slot-back",
+      "name": "后横梁",
+      "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+      "required": true,
+      "baseInterface": {
+        "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+        "interfaceId": "interface.support.back"
+      },
+      "interfaceId": "interface.shelf.support"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shelfWidth",
+      "label": "层板宽度（两梁长度联动）",
+      "value": 820.0000000000005,
+      "unit": "mm",
+      "min": 740.0,
+      "max": 900.0
+    },
+    {
+      "id": "shelfDepth",
+      "label": "层板深度（固定）",
+      "value": 420.0,
+      "unit": "mm",
+      "min": 420.0,
+      "max": 420.0
+    },
+    {
+      "id": "plateThickness",
+      "label": "钢层板厚度（固定）",
+      "value": 2.0,
+      "unit": "mm",
+      "min": 2.0,
+      "max": 2.0
+    },
+    {
+      "id": "geometryEnvelopeX",
+      "label": "实际外形X",
+      "value": 820.0000000000007,
+      "unit": "mm",
+      "min": 0.0,
+      "max": 1000000000.0
+    },
+    {
+      "id": "geometryEnvelopeY",
+      "label": "实际外形Y",
+      "value": 431.5,
+      "unit": "mm",
+      "min": 0.0,
+      "max": 1000000000.0
+    },
+    {
+      "id": "geometryEnvelopeZ",
+      "label": "实际外形Z",
+      "value": 78.50000000000003,
+      "unit": "mm",
+      "min": 0.0,
+      "max": 1000000000.0
+    }
+  ],
+  "bindings": [
+    {
+      "id": "binding-1",
+      "parameterId": "shelfWidth",
+      "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+      "memberParameterId": "sectionWidth"
+    },
+    {
+      "id": "binding-2",
+      "parameterId": "shelfWidth",
+      "memberId": "073efd79-d335-47d0-bc9d-eecfee157ffb",
+      "memberParameterId": "length"
+    },
+    {
+      "id": "binding-3",
+      "parameterId": "shelfWidth",
+      "memberId": "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b",
+      "memberParameterId": "length"
+    },
+    {
+      "id": "binding-4",
+      "parameterId": "shelfDepth",
+      "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+      "memberParameterId": "sectionHeight"
+    },
+    {
+      "id": "binding-5",
+      "parameterId": "plateThickness",
+      "memberId": "e2251f21-798a-4ba8-90cb-d6b601598348",
+      "memberParameterId": "length"
+    }
+  ],
+  "patterns": [],
+  "braceGenerationRules": [],
+  "rules": [
+    {
+      "id": "composition",
+      "kind": "composition",
+      "label": "一板两梁",
+      "expression": "组件由1块HIPPO-04钢层板、1根前HIPPO-02横梁和1根后HIPPO-02横梁组成，三个槽位均为必填。"
+    },
+    {
+      "id": "width-link",
+      "kind": "constraint",
+      "label": "宽度同步",
+      "expression": "740 mm ≤ shelfWidth ≤ 900 mm；层板sectionWidth及前后横梁length均绑定shelfWidth。"
+    },
+    {
+      "id": "fixed-spec",
+      "kind": "constraint",
+      "label": "固定深度与截面",
+      "expression": "层板sectionHeight=420 mm，厚度length=2 mm；来源前后支承带中心±195 mm；保持横梁原始截面及端部孔槽规格。"
+    },
+    {
+      "id": "weld-contact",
+      "kind": "constraint",
+      "label": "双支承带连接",
+      "expression": "层板前后支承带分别与对应横梁真实支承面贴合；宽度变化后保持两处连接和八个安装孔来源。"
+    },
+    {
+      "id": "engineering",
+      "kind": "constraint",
+      "label": "工程验算边界",
+      "expression": "承载、挠度、焊缝尺寸及M8外部安装连接强度需按实际工况另行验算；本平台文字规则尚不执行，不声明额定荷载。"
+    }
+  ],
+  "geometryDesign": {
+    "version": 1,
+    "axes": "xyz",
+    "anchor": "bottom-center",
+    "locks": [
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "parameterId": "length"
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "parameterId": "sectionHeight"
+      }
+    ],
+    "relations": [
+      {
+        "id": "4d31ac71-6b60-4952-ab87-ec28c4360e44",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.front"
+        },
+        "b": {
+          "path": [
+            "073efd79-d335-47d0-bc9d-eecfee157ffb"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "plane",
+        "origin": "existing",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "b80fbf52-2cbc-49ff-b21d-a450794fe6c6",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.back"
+        },
+        "b": {
+          "path": [
+            "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "plane",
+        "origin": "existing",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "slot-slot-deck",
+        "a": {
+          "path": [
+            "073efd79-d335-47d0-bc9d-eecfee157ffb"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "b": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.front"
+        },
+        "mode": "preserve-offset",
+        "origin": "existing",
+        "offset": [
+          1.1368683772161603e-13,
+          -185.0,
+          4.263256414560601e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "slot-slot-front",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.front"
+        },
+        "b": {
+          "path": [
+            "073efd79-d335-47d0-bc9d-eecfee157ffb"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "preserve-offset",
+        "origin": "existing",
+        "offset": [
+          -1.1368683772161603e-13,
+          185.0,
+          -4.263256414560601e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "slot-slot-back",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.back"
+        },
+        "b": {
+          "path": [
+            "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "preserve-offset",
+        "origin": "existing",
+        "offset": [
+          -1.1132038985627166e-13,
+          185.0,
+          -1.4210854715202004e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "slot-slot-back",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "interface.support.back"
+        },
+        "b": {
+          "path": [
+            "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "preserve-offset",
+        "origin": "existing",
+        "offset": [
+          -1.1368683772161603e-13,
+          185.0,
+          1.4210854715202004e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "actual-support-front",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:section.region.main:start"
+        },
+        "b": {
+          "path": [
+            "073efd79-d335-47d0-bc9d-eecfee157ffb"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "preserve-offset",
+        "origin": "user",
+        "offset": [
+          -1.2349054891668648e-13,
+          -194.99999999999994,
+          -1.4210854715202004e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "actual-support-back",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:section.region.main:start"
+        },
+        "b": {
+          "path": [
+            "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+          ],
+          "interfaceId": "interface.shelf.support"
+        },
+        "mode": "preserve-offset",
+        "origin": "user",
+        "offset": [
+          -1.2349054891668648e-13,
+          195.00000000000006,
+          -1.4210854715202004e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "contact-545a7091d0619397",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:section.region.main:start"
+        },
+        "b": {
+          "path": [
+            "073efd79-d335-47d0-bc9d-eecfee157ffb"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:outer.e3:side"
+        },
+        "mode": "plane",
+        "origin": "inferred",
+        "offset": [
+          0.0,
+          0.0,
+          4.263256414560601e-14
+        ],
+        "normalDot": -1.0
+      },
+      {
+        "id": "contact-5a9ece3b2f72ff8d",
+        "a": {
+          "path": [
+            "e2251f21-798a-4ba8-90cb-d6b601598348"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:section.region.main:start"
+        },
+        "b": {
+          "path": [
+            "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+          ],
+          "interfaceId": "@support:body.main:sketch.section.main:outer.e3:side"
+        },
+        "mode": "plane",
+        "origin": "inferred",
+        "offset": [
+          0.0,
+          0.0,
+          -1.4210854715202004e-14
+        ],
+        "normalDot": -1.0
+      }
+    ],
+    "dimensions": [
+      820.0000000000007,
+      431.5,
+      78.50000000000003
+    ],
+    "solverVersion": "geometry-resize-1",
+    "inputHash": "d6cd85f927f9657c545483c7be0f42ced9b6aa41e333c9e5f9133d69f2ade909",
+    "verified": true,
+    "interfaceSnapshots": [
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:edge.bottom:side",
+        "localCenter": [
+          9.547918011776346e-15,
+          -25.00000000000002,
+          1.0
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "edge.bottom",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:edge.right:side",
+        "localCenter": [
+          410.0,
+          184.99999999999994,
+          1.0
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "edge.right",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:edge.top:side",
+        "localCenter": [
+          -9.547918011776346e-15,
+          394.99999999999994,
+          1.0
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "edge.top",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:edge.left:side",
+        "localCenter": [
+          -410.0,
+          184.99999999999997,
+          1.0
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "edge.left",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:section.region.main:start",
+        "localCenter": [
+          1.2170159060414811e-14,
+          184.99999999999994,
+          0.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "section.region.main",
+          "start"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:section.region.main:end",
+        "localCenter": [
+          1.2170159060414811e-14,
+          184.99999999999994,
+          2.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "section.region.main",
+          "end"
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "interface.support.front",
+        "localCenter": [
+          0.0,
+          -195.0,
+          0.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "interface.support.front",
+          null,
+          null,
+          [
+            "part.endFace.start"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "e2251f21-798a-4ba8-90cb-d6b601598348"
+        ],
+        "interfaceId": "interface.support.back",
+        "localCenter": [
+          0.0,
+          195.0,
+          0.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "interface.support.back",
+          null,
+          null,
+          [
+            "part.endFace.start"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e0:side",
+        "localCenter": [
+          20.75,
+          -32.875,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e0",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e1:side",
+        "localCenter": [
+          -4.163336342344337e-17,
+          -38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e1",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e2:side",
+        "localCenter": [
+          -20.75,
+          8.049116928532384e-16,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e2",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e3:side",
+        "localCenter": [
+          4.163336342344337e-17,
+          38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e3",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e4:side",
+        "localCenter": [
+          20.75,
+          32.875,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e4",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e5:side",
+        "localCenter": [
+          20.0,
+          27.500000000000004,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e5",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e6:side",
+        "localCenter": [
+          19.25,
+          32.125,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e6",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e7:side",
+        "localCenter": [
+          2.081668171172169e-16,
+          36.75,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e7",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e8:side",
+        "localCenter": [
+          -19.25,
+          -1.096345236817342e-15,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e8",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e9:side",
+        "localCenter": [
+          -2.081668171172169e-16,
+          -36.75,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e9",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e10:side",
+        "localCenter": [
+          19.25,
+          -32.125,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e10",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e11:side",
+        "localCenter": [
+          20.0,
+          -27.500000000000004,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e11",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.region:start",
+        "localCenter": [
+          -6.28571428571425,
+          -2.4253192047278044e-14,
+          0.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.region",
+          "start"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.region:end",
+        "localCenter": [
+          -6.28571428571425,
+          -2.4253192047278044e-14,
+          820.0000000000005
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.region",
+          "end"
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "interface.endA.left.mount_face.001",
+        "localCenter": [
+          -20.75,
+          -18.0,
+          40.0
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endA.left",
+          "mount.endA.left",
+          "mount.endA.left.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "interface.endA.right.mount_face.001",
+        "localCenter": [
+          -20.75,
+          18.0,
+          40.0
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endA.right",
+          "mount.endA.right",
+          "mount.endA.right.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "interface.endB.left.mount_face.001",
+        "localCenter": [
+          -20.75,
+          -18.0,
+          780.0000000000005
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endB.left",
+          "mount.endB.left",
+          "mount.endB.left.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "interface.endB.right.mount_face.001",
+        "localCenter": [
+          -20.75,
+          18.0,
+          780.0000000000005
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endB.right",
+          "mount.endB.right",
+          "mount.endB.right.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "073efd79-d335-47d0-bc9d-eecfee157ffb"
+        ],
+        "interfaceId": "interface.shelf.support",
+        "localCenter": [
+          0.0,
+          38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "interface.shelf.support",
+          null,
+          null,
+          [
+            "beam.face.support"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e0:side",
+        "localCenter": [
+          20.75,
+          -32.875,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e0",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e1:side",
+        "localCenter": [
+          -4.163336342344337e-17,
+          -38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e1",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e2:side",
+        "localCenter": [
+          -20.75,
+          8.049116928532384e-16,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e2",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e3:side",
+        "localCenter": [
+          4.163336342344337e-17,
+          38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e3",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e4:side",
+        "localCenter": [
+          20.75,
+          32.875,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e4",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e5:side",
+        "localCenter": [
+          20.0,
+          27.500000000000004,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e5",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e6:side",
+        "localCenter": [
+          19.25,
+          32.125,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e6",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e7:side",
+        "localCenter": [
+          2.081668171172169e-16,
+          36.75,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e7",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e8:side",
+        "localCenter": [
+          -19.25,
+          -1.096345236817342e-15,
+          410.0000000000002
+        ],
+        "localNormal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e8",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e9:side",
+        "localCenter": [
+          -2.081668171172169e-16,
+          -36.75,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e9",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e10:side",
+        "localCenter": [
+          19.25,
+          -32.125,
+          410.0000000000002
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e10",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.e11:side",
+        "localCenter": [
+          20.0,
+          -27.500000000000004,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.e11",
+          "side"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.region:start",
+        "localCenter": [
+          -6.28571428571425,
+          -2.4253192047278044e-14,
+          0.0
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.region",
+          "start"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "@support:body.main:sketch.section.main:outer.region:end",
+        "localCenter": [
+          -6.28571428571425,
+          -2.4253192047278044e-14,
+          820.0000000000005
+        ],
+        "localNormal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "body.main",
+          "sketch.section.main",
+          "outer.region",
+          "end"
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "interface.endA.left.mount_face.001",
+        "localCenter": [
+          -20.75,
+          -18.0,
+          40.0
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endA.left",
+          "mount.endA.left",
+          "mount.endA.left.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "interface.endA.right.mount_face.001",
+        "localCenter": [
+          -20.75,
+          18.0,
+          40.0
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endA.right",
+          "mount.endA.right",
+          "mount.endA.right.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "interface.endB.left.mount_face.001",
+        "localCenter": [
+          -20.75,
+          -18.0,
+          780.0000000000005
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endB.left",
+          "mount.endB.left",
+          "mount.endB.left.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "interface.endB.right.mount_face.001",
+        "localCenter": [
+          -20.75,
+          18.0,
+          780.0000000000005
+        ],
+        "localNormal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "localU": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source": [
+          "interface.endB.right",
+          "mount.endB.right",
+          "mount.endB.right.mount_face.001",
+          [
+            "mount.face"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "ee93bdf6-7280-476e-9ccd-31fb6f0fdd3b"
+        ],
+        "interfaceId": "interface.shelf.support",
+        "localCenter": [
+          0.0,
+          38.25,
+          410.0000000000002
+        ],
+        "localNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "localU": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "source": [
+          "interface.shelf.support",
+          null,
+          null,
+          [
+            "beam.face.support"
+          ]
+        ]
+      }
+    ],
+    "verification": {
+      "dimensionToleranceMm": 0.1,
+      "positionToleranceMm": 0.05,
+      "angleToleranceDegrees": 0.1,
+      "cadValid": true,
+      "leafCount": 3,
+      "targetDimensions": [
+        820.0000000000005,
+        431.5,
+        78.50000000000003
+      ],
+      "dimensionErrors": [
+        2.2737367544323206e-13,
+        0.0,
+        0.0
+      ],
+      "maximumNormalizedResidual": 2.2737367544323206e-12
+    }
+  }
+}

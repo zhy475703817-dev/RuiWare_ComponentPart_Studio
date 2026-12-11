@@ -152,6 +152,15 @@ class LibraryCache:
         with closing(self._connect()) as db, db:
             db.execute('UPDATE library_catalogs SET active=pending, pending=NULL WHERE source=? AND pending IS NOT NULL', (self.namespace,))
 
+    def unchecked_parts(self) -> list[PublishedTemplate]:
+        state = self.catalog('part')
+        items = {(item['publicationId'], item['sha256'].lower()): item
+                 for item in state['active'] + (state['pending'] or [])}
+        with closing(self._connect()) as db:
+            checked = {(row['id'], row['hash']) for row in db.execute(
+                'SELECT id, hash FROM library_models WHERE source=? AND engine=?', (self.namespace, self.engine))}
+        return [PublishedTemplate.model_validate(item) for key, item in items.items() if key not in checked]
+
     def visible(self, items: list[dict]) -> list[dict]:
         # Models checked by an older engine must be rechecked before becoming visible.
         with closing(self._connect()) as db:

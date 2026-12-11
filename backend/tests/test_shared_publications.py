@@ -30,8 +30,8 @@ class SharedPublicationTests(unittest.TestCase):
         self.minio.start()
         self.addCleanup(self.minio.stop)
 
-    def client(self, name):
-        return TestClient(create_app(settings=replace(load_settings(), draft_db=Path(self.tmp.name) / f'{name}.sqlite3'), dist_dir=None))
+    def client(self, name, **kwargs):
+        return TestClient(create_app(settings=replace(load_settings(), draft_db=Path(self.tmp.name) / f'{name}.sqlite3'), dist_dir=None), **kwargs)
 
     def publish(self, client, draft):
         return client.post(f"/api/component-drafts/{draft['draftId']}/publish", json={'expectedRevision': draft['document']['revision']})
@@ -119,6 +119,85 @@ class SharedPublicationTests(unittest.TestCase):
         self.assertTrue(all(key.startswith('publishers/test-user/') for key in self.objects.writes))
         self.assertTrue(all(key.endswith(('template.rwpart','metadata.json'))
                             or '/reference-registry/' in key for key in self.objects.writes))
+
+    def test_hardware_survives_actions_remote_and_cached_reads_and_mcp_import(self):
+        from backend.app.components.service import create_component_document
+        from backend.tests.test_mcp import MCPTests
+
+        def call(client, name, arguments):
+            response = MCPTests.rpc(self, client, 'tools/call', {'name': name, 'arguments': arguments})
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()['result']
+
+        hardware = {'mode': 'manual', 'note': '用户确认的默认套件', 'scenarioId': 'bolt-through',
+                    'items': [{'category': '螺栓', 'name': '六角螺栓', 'specification': 'M8', 'quantity': 1}]}
+        document = create_component_document().model_dump(by_alias=True)
+        document['assembly']['members'] = [{
+            'id': 'beam', 'name': '横梁', 'code': 'BEAM', 'role': 'beam',
+            'template': {'publicationId': 'part-1', 'templateId': 'part', 'version': 1, 'sha256': 'a' * 64},
+            'position': [0, 0, 0], 'rotation': [0, 0, 0], 'parameterValues': {},
+            'interfaces': [{'id': 'hole', 'name': '连接孔', 'type': 'axis', 'tags': []}],
+        }]
+        document['ports'] = [{'id': 'mount', 'name': '安装孔', 'tags': [], 'source': {'memberId': 'beam', 'interfaceId': 'hole'}}]
+        with self.client('hardware-author') as author:
+            created = author.post('/api/component-drafts', json={'document': document})
+            self.assertEqual(created.status_code, 200, created.text)
+            draft = created.json()
+            edited = author.post(f"/api/component-drafts/{draft['draftId']}/actions", json={
+                'expectedRevision': 1, 'action': {'type': 'interface.hardware.set',
+                    'memberId': 'beam', 'interfaceId': 'hole', 'hardware': hardware}})
+            self.assertEqual(edited.status_code, 200, edited.text)
+            published = self.publish(author, edited.json())
+            self.assertEqual(published.status_code, 200, published.text)
+            original = published.json()
+        with self.client('hardware-reader', base_url='http://127.0.0.1:8020', client=('127.0.0.1', 12345)) as reader:
+            url = f"/api/published-components/{original['publicationId']}"
+            remote = reader.get(url)
+            self.assertEqual(remote.status_code, 200, remote.text)
+            self.assertEqual(remote.json()['document']['assembly']['members'][0]['interfaces'][0]['hardware'], hardware)
+            self.assertEqual(remote.json()['document']['ports'][0]['interface']['hardware'], hardware)
+            reader.portal.call(reader.app.state.library_sync.sync_components)
+            self.assertEqual(reader.app.state.library_sync.errors, [])
+            mcp = call(reader, 'component_get_publication', {'publicationId': original['publicationId'], 'sha256': original['sha256']})
+            self.assertFalse(mcp.get('isError'), mcp)
+            self.assertEqual(mcp['structuredContent']['document'], original['document'])
+            draft = reader.post('/api/component-drafts', json={}).json()
+            imported = call(reader, 'component_add_template_member', {
+                'draftId': draft['draftId'], 'expectedRevision': 1, 'templateKind': 'component',
+                'publicationId': original['publicationId'], 'sha256': original['sha256'], 'position': [0, 0, 0]})
+            self.assertFalse(imported.get('isError'), imported)
+            member = imported['structuredContent']['document']['assembly']['members'][0]
+            self.assertEqual(member['instanceDocument'], original['document'])
+            # Older parent packages carry only a pinned child reference, not an instance snapshot.
+            member.pop('instanceDocument')
+            parent_document = create_component_document().model_dump(by_alias=True)
+            parent_document['assembly']['members'] = [member]
+            parent_draft = reader.post('/api/component-drafts', json={'document': parent_document}).json()
+            parent = self.publish(reader, parent_draft).json()
+            expanded = reader.get(f"/api/published-components/{parent['publicationId']}?includeInstance=true")
+            self.assertEqual(expanded.status_code, 200, expanded.text)
+            self.assertEqual(expanded.json()['document'], parent['document'])
+            self.assertEqual(expanded.json()['qualification'], parent['qualification'])
+            self.assertEqual(expanded.json()['instanceDocument']['assembly']['members'][0]['instanceDocument'], original['document'])
+            from copy import deepcopy
+            from backend.app.components.service import ComponentError
+            mismatched = deepcopy(parent)
+            mismatched['document']['assembly']['members'][0]['template']['sha256'] = 'b' * 64
+            with self.assertRaisesRegex(ComponentError, 'COMPONENT_REFERENCE_INVALID'):
+                reader.app.state.publications.instance_document(mismatched, reader.app.state.library_cache)
+            # Saved instance edits survive expansion instead of being replaced by the source package.
+            edited_instance = deepcopy(original['document'])
+            edited_instance['assembly']['members'][0]['interfaces'][0]['hardware']['note'] = '实例说明'
+            customized = deepcopy(parent)
+            customized['document']['assembly']['members'][0]['instanceDocument'] = edited_instance
+            self.assertEqual(reader.app.state.publications.instance_document(customized, reader.app.state.library_cache)
+                             ['assembly']['members'][0]['instanceDocument'], edited_instance)
+            reader.portal.call(reader.app.state.library_sync.sync_components)
+            self.objects.fail_list = True
+            self.assertEqual(reader.get(url).json()['document'], original['document'])
+            self.assertEqual(reader.get(f"/api/published-components/{parent['publicationId']}?includeInstance=true").status_code, 200)
+            downloaded = reader.get(url + '/download')
+            self.assertEqual(hashlib.sha256(downloaded.content).hexdigest(), original['sha256'])
 
     def test_failed_upload_is_not_published_and_retry_reuses_snapshot(self):
         with self.client('author') as client:

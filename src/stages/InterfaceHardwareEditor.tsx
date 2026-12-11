@@ -45,7 +45,7 @@ export function InterfaceHardwareEditor({ memberId, item, editable, onSave }: { 
       </section>)}
       <button type="button" className="ghost compact-action" disabled={!editable || items.length >= 50} onClick={() => setItems([...items, { category: "其他", name: "五金件", specification: "", quantity: 1 }])}><Plus size={13}/>增加五金</button>
     </>}
-    {config.mode !== "auto" && <label>配置说明{scenario?.requiresNote ? "（必填）" : "（可选）"}<textarea aria-label={`${item.name}：五金配置说明`} maxLength={500} disabled={!editable} value={config.note || ""} placeholder="例如：直接焊接，无额外五金；或已由某成员提供" onChange={event => { const note = event.currentTarget.value; setConfig(current => ({ ...current, note })); }}/></label>}
+    {config.mode !== "auto" && <label>配置说明{scenario?.requiresNote ? "（必填）" : "（可选）"}<textarea aria-label={`${item.name}：五金配置说明`} maxLength={65536} disabled={!editable} value={config.note || ""} placeholder="例如：直接焊接，无额外五金；或已由某成员提供" onChange={event => { const note = event.currentTarget.value; setConfig(current => ({ ...current, note })); }}/></label>}
     <div className={`hardware-selection-status ${assessment.status}`} role="status"><b>{assessment.status === "pending" ? "待填写 / 确认" : assessment.status === "configured" ? "已填写五金" : "已说明无需额外五金"}{dirty ? "（未保存）" : ""}</b>{assessment.issues.map((issue, index) => <small key={`${issue.code}-${index}`}>{issue.message}</small>)}</div>
     <button type="button" className="primary compact-action" disabled={!editable || !dirty || (config.mode === "manual" && !items.length) || items.some(entry => !entry.name.trim())} onClick={() => onSave(memberId, item.id, config)}>保存五金配置</button>
     <small>可保存未填写完整的配置。保存后自动更新统计；共用节点仅计一次，节点状态以汇总为准。</small>

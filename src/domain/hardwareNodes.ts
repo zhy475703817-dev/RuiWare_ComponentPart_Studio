@@ -68,6 +68,11 @@ export function collectHardwareNodes(members: ComponentMember[], mates: Mate[], 
     for (const member of scope) if (member.instanceDocument) {
       const nested = member.instanceDocument;
       visit(nested.assembly.members, nested.assembly.mates, nested.geometryDesign, nested.ports, [...prefix, member.id], nextAncestors);
+      for (const item of member.interfaces) {
+        if (!item.hardware || item.hardware.mode === "auto") continue;
+        const endpoint = resolve(scope, { path: [member.id], interfaceId: item.id }, prefix);
+        if (endpoint && connected.has(endpoint.key)) ensure(endpoint);
+      }
     }
   };
   visit(members, mates, geometry, ports, [], new Set());

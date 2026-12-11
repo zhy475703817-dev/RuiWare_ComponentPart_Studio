@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timezone
 from itertools import combinations
+import json
 from pathlib import PurePosixPath
 import sqlite3
 from typing import Annotated
@@ -21,6 +22,21 @@ def write_backup(store, publication: dict, package: bytes, metadata: bytes) -> d
     return store.write_backup(publication, package, metadata)
 
 
+def _component_cleanup_order(identifiers, items):
+    pending = {identifier for identifier in identifiers
+               if items.get(identifier, {}).get('templateKind') == 'component'}
+    ordered = []
+    while pending:
+        next_id = next((identifier for identifier in identifiers if identifier in pending and not any(
+            ref.get('kind') == 'published-component' and ref.get('id') in pending
+            for ref in items.get(identifier, {}).get('references', []))), None)
+        if next_id is None:
+            raise LibraryError(409, 'COMPONENT_REFERENCE_CYCLE')
+        ordered.append(next_id)
+        pending.remove(next_id)
+    return ordered
+
+
 def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=False) -> dict:
     """One deletion path for sync and explicitly confirmed similarity candidates."""
     with state.cleanup_lock:
@@ -35,8 +51,15 @@ def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=Fa
         selected = set(identifiers)
         results = []
         deleted_ids = set()
-        ordered = sorted(dict.fromkeys(identifiers),
-                         key=lambda identifier: saved.get(identifier, {}).get('candidateClass') != 'old-release')
+        identifiers = list(dict.fromkeys(identifiers))
+        component_ids = {identifier for identifier in identifiers
+                         if current.get(identifier, {}).get('templateKind') == 'component'}
+        external_component_refs = any(
+            ref.get('kind') != 'published-component' or ref.get('id') not in component_ids
+            for identifier in component_ids for ref in current[identifier].get('references', []))
+        ordered_parts = sorted((identifier for identifier in identifiers if identifier not in component_ids),
+                               key=lambda identifier: saved.get(identifier, {}).get('candidateClass') != 'old-release')
+        ordered = [*ordered_parts, *_component_cleanup_order(identifiers, current)]
         for identifier in ordered:
             old, row = saved.get(identifier), current.get(identifier)
             if (not old or not row or old['sha256'] != row['sha256'] or
@@ -46,7 +69,13 @@ def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=Fa
                 continue
             category = row['candidateClass']
             allowed = ('old-release', 'exact-duplicate') if automatic else ('old-release', 'exact-duplicate', 'high-similarity')
-            if row.get('templateKind', 'part') != 'part' or category not in allowed or old['candidateClass'] not in allowed:
+            kind = row.get('templateKind', 'part')
+            if kind == 'component':
+                if automatic or category != 'component-release' or external_component_refs:
+                    code = 'COMPONENT_REFERENCED' if external_component_refs else 'CLEANUP_CANDIDATE_NOT_ALLOWED'
+                    results.append({'publicationId': identifier, 'status': 'rejected', 'errorCode': code})
+                    continue
+            elif kind != 'part' or category not in allowed or old['candidateClass'] not in allowed:
                 results.append({'publicationId': identifier, 'status': 'rejected', 'errorCode': 'CLEANUP_CANDIDATE_NOT_ALLOWED'})
                 continue
             if row['status'] == 'blocked':
@@ -68,28 +97,31 @@ def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=Fa
             backup_ready = False
             payload = metadata = None
             try:
-                record = state.published_storage.record('part', identifier, row['sha256'])
+                record = state.published_storage.record(kind, identifier, row['sha256'])
                 if record.object_key != row['objectKey']:
                     raise LibraryError(409, 'PUBLICATION_CHANGED')
-                if category != 'old-release' and any(
+                if kind == 'part' and category != 'old-release' and any(
                         item.get('templateKind', 'part') == 'part' and item['templateId'] == row['templateId']
                         and item['publicationId'] != identifier and item['publicationId'] not in deleted_ids
                         for item in fresh['items']):
                     raise LibraryError(409, 'CLEANUP_HISTORY_REMAINS')
-                if category == 'old-release':
+                if kind == 'part' and category == 'old-release':
                     same_template = [item for item in fresh['items'] if item.get('templateKind', 'part') == 'part' and item['templateId'] == row['templateId']]
                     survivors = latest_catalog_items(same_template)
-                else:
+                elif kind == 'part':
                     survivors = [current[match['publicationId']] for match in row['matches']
                                  if match['publicationId'] not in selected and match['publicationId'] in current]
-                if not survivors:
-                    raise LibraryError(409, 'CLEANUP_KEEP_ONE_REQUIRED')
-                for survivor in survivors:
-                    keeper = state.published_storage.record('part', survivor['publicationId'], survivor['sha256'])
-                    keeper_payload = state.published_storage.package(keeper)
-                    read_package(keeper_payload, keeper.publication, require_model=False)
-                    if analyze_package(keeper_payload)['candidateClass'] != 'analyzed':
-                        raise LibraryError(409, 'CLEANUP_KEEPER_INVALID')
+                else:
+                    survivors = []
+                if kind == 'part':
+                    if not survivors:
+                        raise LibraryError(409, 'CLEANUP_KEEP_ONE_REQUIRED')
+                    for survivor in survivors:
+                        keeper = state.published_storage.record('part', survivor['publicationId'], survivor['sha256'])
+                        keeper_payload = state.published_storage.package(keeper)
+                        read_package(keeper_payload, keeper.publication, require_model=False)
+                        if analyze_package(keeper_payload)['candidateClass'] != 'analyzed':
+                            raise LibraryError(409, 'CLEANUP_KEEPER_INVALID')
                 payload = state.published_storage.package(record)
                 metadata_key = record.object_key.rsplit('/', 1)[0] + '/metadata.json'
                 metadata = state.published_storage.read(metadata_key)
@@ -98,7 +130,8 @@ def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=Fa
                 audit.update(backupId=backup['backupId'], objectKey=record.object_key)
                 state.cleanup_store.append_audit({**audit, 'status': 'deleting'})
                 deletion_started = True
-                deleted_versions = state.published_storage.delete_part(record, expected_sha256=row['sha256'])
+                delete = state.published_storage.delete_component if kind == 'component' else state.published_storage.delete_part
+                deleted_versions = delete(record, expected_sha256=row['sha256'])
                 deleted = True
                 deleted_ids.add(identifier)
                 if not automatic:
@@ -117,12 +150,18 @@ def execute_cleanup(state, report: dict, identifiers: list[str], *, automatic=Fa
                               'errorCode': getattr(error, 'code', 'BACKUP_FAILED')}
                     if deletion_started and backup and payload is not None and metadata is not None:
                         try:
-                            state.published_storage.recover_part_after_partial_delete(
-                                record, package=payload, metadata=metadata)
-                            result['recoveryStatus'] = 'restored-for-retry'
-                        except LibraryError as recovery_error:
-                            result['status'] = 'partial'
-                            result['recoveryCode'] = recovery_error.code
+                            needs_recovery = not (state.published_storage.object_exists(record.object_key)
+                                                  and state.published_storage.object_exists(metadata_key))
+                        except LibraryError:
+                            needs_recovery = True
+                        if needs_recovery:
+                            try:
+                                state.published_storage.recover_publication_after_partial_delete(
+                                    record, package=payload, metadata=metadata)
+                                result['recoveryStatus'] = 'restored-for-retry'
+                            except LibraryError as recovery_error:
+                                result['status'] = 'partial'
+                                result['recoveryCode'] = recovery_error.code
                 if backup:
                     result['backupId'] = backup['backupId']
                 results.append(result)
@@ -333,42 +372,54 @@ class CleanupRequest(BaseModel):
 
 @router.post('/cleanup-preview', summary='扫描旧模板包占用和引用，仅生成清理预览')
 async def preview_cleanup(request: Request):
-    state = request.app.state
+    return JSONResponse(await scan_cleanup(request.app.state), headers={'Cache-Control': 'no-store'})
+
+
+async def scan_cleanup(state):
     report = await asyncio.to_thread(cleanup_preview, state.published_storage, state.drafts, state.publications,
                                      state.reference_registry, state.library_cache)
-    report = await asyncio.to_thread(state.cleanup_store.save_scan, report)
-    return JSONResponse(report, headers={'Cache-Control': 'no-store'})
+    return await asyncio.to_thread(state.cleanup_store.save_scan, report)
 
 
-async def _cleanup(request: Request, body: CleanupRequest):
-    state = request.app.state
+async def clean_selected(state, body: CleanupRequest):
     scan_id, publication_ids = body.scanId, body.publicationIds
     report = await asyncio.to_thread(state.cleanup_store.load_scan, scan_id)
     if report is None:
-        return JSONResponse({'error': {'code': 'CLEANUP_SCAN_NOT_FOUND'}}, status_code=404)
+        raise LibraryError(404, 'CLEANUP_SCAN_NOT_FOUND')
     if not report.get('scanComplete'):
-        return JSONResponse({'scanId': scan_id, 'items': [
+        return {'scanId': scan_id, 'items': [
             {'publicationId': identifier, 'status': 'blocked', 'errorCode': 'CLEANUP_SCAN_INCOMPLETE'}
-            for identifier in publication_ids]}, status_code=409, headers={'Cache-Control': 'no-store'})
-    result = await asyncio.to_thread(execute_cleanup, state, report, publication_ids)
-    status = 200 if all(item['status'] == 'deleted' for item in result['items']) else 409
-    return JSONResponse(result, status_code=status, headers={'Cache-Control': 'no-store'})
+            for identifier in publication_ids]}
+    return await asyncio.to_thread(execute_cleanup, state, report, publication_ids)
 
 
-@router.post('/cleanup', summary='按扫描结果清理已确认的模板包')
+def cleanup_failed(result):
+    return any(item['status'] != 'deleted' for item in result['items'])
+
+
+@router.post('/cleanup', summary='按扫描结果备份并清理已确认的零部件或组件包')
 async def cleanup(request: Request, body: CleanupRequest):
-    return await _cleanup(request, body)
+    result = await clean_selected(request.app.state, body)
+    return JSONResponse(result, status_code=409 if cleanup_failed(result) else 200, headers={'Cache-Control': 'no-store'})
+
+
+def backup_list(store):
+    return {'items': store.list_backups()}
 
 
 @router.get('/backups', summary='列出本地清理备份')
 async def list_backups(request: Request):
-    return JSONResponse({'items': await asyncio.to_thread(request.app.state.cleanup_store.list_backups)}, headers={'Cache-Control': 'no-store'})
+    return JSONResponse(await asyncio.to_thread(backup_list, request.app.state.cleanup_store), headers={'Cache-Control': 'no-store'})
+
+
+def audit_entries(store):
+    return {'items': store.read_audit()}
 
 
 @router.get('/cleanup-audit', summary='导出清理审计记录')
 async def export_audit(request: Request):
-    entries = await asyncio.to_thread(request.app.state.cleanup_store.read_audit)
-    return JSONResponse({'items': entries}, headers={'Cache-Control': 'no-store',
+    entries = await asyncio.to_thread(audit_entries, request.app.state.cleanup_store)
+    return JSONResponse(entries, headers={'Cache-Control': 'no-store',
                         'Content-Disposition': 'attachment; filename="template-cleanup-audit.json"'})
 
 
@@ -386,10 +437,10 @@ async def download_backup(request: Request, backup_id: str):
 
 @router.post('/backups/{backup_id}/restore', summary='恢复本地清理备份')
 async def restore_backup(request: Request, backup_id: str):
-    return await asyncio.to_thread(_restore_backup, request.app.state, backup_id)
+    return await asyncio.to_thread(restore_saved_backup, request.app.state, backup_id)
 
 
-def _restore_backup(state, backup_id: str):
+def restore_saved_backup(state, backup_id: str):
     with state.cleanup_lock:
         return _restore_backup_locked(state, backup_id)
 
@@ -397,23 +448,35 @@ def _restore_backup(state, backup_id: str):
 def _restore_backup_locked(state, backup_id: str):
     backup = state.cleanup_store.backup(backup_id)
     if backup is None:
-        return JSONResponse({'error': {'code': 'BACKUP_NOT_FOUND'}}, status_code=404)
+        raise LibraryError(404, 'BACKUP_NOT_FOUND')
     manifest, package, metadata = backup
+    kind = manifest.get('templateKind')
     object_key = manifest.get('objectKey')
     object_path = PurePosixPath(object_key) if isinstance(object_key, str) else PurePosixPath('.')
     prefix_parts = PurePosixPath(state.published_storage.settings.read_prefix).parts
     if (not isinstance(object_key, str) or '\\' in object_key or ':' in object_key or '..' in object_path.parts or
-            manifest.get('templateKind') != 'part' or object_path.parts[:len(prefix_parts)] != prefix_parts or
+            kind not in ('part', 'component') or object_path.parts[:len(prefix_parts)] != prefix_parts or
             len(object_path.parts) != len(prefix_parts) + 3 or object_path.name != 'template.rwpart' or
             object_path.parent.name != manifest.get('publicationId')):
-        return JSONResponse({'error': {'code': 'BACKUP_KEY_INVALID'}}, status_code=409)
+        raise LibraryError(409, 'BACKUP_KEY_INVALID')
     try:
-        current = state.published_storage.record('part', manifest['publicationId'])
+        decoded = json.loads(metadata)
+    except (ValueError, TypeError):
+        raise LibraryError(409, 'BACKUP_INTEGRITY_ERROR') from None
+    if (decoded.get('templateKind', 'part') != kind or decoded.get('publicationId') != manifest.get('publicationId')
+            or decoded.get('objectKey') != object_key or decoded.get('sha256', '').lower() != manifest.get('sha256', '').lower()):
+        raise LibraryError(409, 'BACKUP_INTEGRITY_ERROR')
+    try:
+        current = state.published_storage.record(kind, manifest['publicationId'])
         if current.object_key != object_key or current.publication.sha256.lower() != manifest['sha256'].lower():
-            return JSONResponse({'error': {'code': 'BACKUP_TARGET_EXISTS'}}, status_code=409)
+            raise LibraryError(409, 'BACKUP_TARGET_EXISTS')
     except LibraryError as error:
         if error.code != 'REMOTE_TEMPLATE_NOT_FOUND':
-            return JSONResponse({'error': {'code': error.code}}, status_code=error.status)
+            raise
+    if kind == 'component':
+        detail = state.publications._parse_package(package, {
+            **decoded, 'downloadUrl': state.published_storage._download_url(kind, manifest['publicationId'])})
+        state.publications._dependencies(detail['document'])
     metadata_key = f"{object_path.parent.as_posix()}/metadata.json"
     audit = {'publicationId': manifest['publicationId'], 'backupId': backup_id, 'sha256': manifest['sha256'],
              'objectKey': object_key, 'createdAt': datetime.now(timezone.utc).isoformat()}
@@ -428,9 +491,9 @@ def _restore_backup_locked(state, backup_id: str):
             state.cleanup_store.append_audit({**audit, 'status': 'restore-failed', 'errorCode': error.code})
         except OSError:
             pass
-        return JSONResponse({'error': {'code': error.code}}, status_code=error.status)
+        raise
     except OSError:
-        return JSONResponse({'error': {'code': 'CLEANUP_AUDIT_FAILED'}}, status_code=503)
+        raise LibraryError(503, 'CLEANUP_AUDIT_FAILED')
     try:
         state.cleanup_store.append_audit({**audit, 'status': 'restored'})
     except OSError:
@@ -441,20 +504,23 @@ def _restore_backup_locked(state, backup_id: str):
 
 @router.delete('/backups/{backup_id}', summary='删除过期本地备份')
 async def delete_backup(request: Request, backup_id: str):
-    store = request.app.state.cleanup_store
+    return await remove_backup(request.app.state.cleanup_store, backup_id)
+
+
+async def remove_backup(store, backup_id):
     backup = await asyncio.to_thread(store.backup, backup_id)
     if backup is None:
-        return JSONResponse({'error': {'code': 'BACKUP_NOT_FOUND'}}, status_code=404)
+        raise LibraryError(404, 'BACKUP_NOT_FOUND')
     if datetime.fromisoformat(backup[0]['expiresAt'].replace('Z', '+00:00')) > datetime.now(timezone.utc):
-        return JSONResponse({'error': {'code': 'BACKUP_NOT_EXPIRED'}}, status_code=409)
+        raise LibraryError(409, 'BACKUP_NOT_EXPIRED')
     audit = {'backupId': backup_id, 'publicationId': backup[0]['publicationId'],
              'createdAt': datetime.now(timezone.utc).isoformat()}
     try:
         await asyncio.to_thread(store.append_audit, {**audit, 'status': 'deleting-backup'})
     except OSError:
-        return JSONResponse({'error': {'code': 'CLEANUP_AUDIT_FAILED'}}, status_code=503)
+        raise LibraryError(503, 'CLEANUP_AUDIT_FAILED')
     if not await asyncio.to_thread(store.delete_backup, backup_id):
-        return JSONResponse({'error': {'code': 'BACKUP_NOT_FOUND'}}, status_code=404)
+        raise LibraryError(404, 'BACKUP_NOT_FOUND')
     try:
         await asyncio.to_thread(store.append_audit, {**audit, 'status': 'backup-deleted'})
     except OSError:

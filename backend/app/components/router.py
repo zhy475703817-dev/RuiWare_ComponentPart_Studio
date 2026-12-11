@@ -3,7 +3,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 
-from .models import ActionRequest, CreateDraftRequest, PublishRequest
+from .models import ActionBatchRequest, ActionRequest, CreateDraftRequest, PublishRequest
 
 
 router = APIRouter(prefix="/api/component-drafts", tags=["组件草稿"])
@@ -16,13 +16,19 @@ def list_publications(request: Request):
 
 
 @publication_router.get("/{publication_id}")
-def publication(request: Request, publication_id: str):
+def publication(request: Request, publication_id: str, includeInstance: bool = False):
+    service = request.app.state.publications
+    result = None
     cached = request.app.state.library_cache.publication(publication_id, kind='component')
     if cached:
         payload = request.app.state.library_cache.package(cached)
         if payload is not None:
-            return JSONResponse(request.app.state.publications._parse_package(payload, cached.model_dump(exclude_unset=True)), headers={"Cache-Control": "no-store"})
-    return JSONResponse(request.app.state.publications.detail(publication_id), headers={"Cache-Control": "no-store"})
+            result = service._parse_package(payload, cached.model_dump(exclude_unset=True))
+    if result is None:
+        result = service.detail(publication_id)
+    if includeInstance:
+        result['instanceDocument'] = service.instance_document(result, request.app.state.library_cache)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @publication_router.get("/{publication_id}/download")
@@ -61,6 +67,11 @@ def update_draft(request: Request, draft_id: str, body: ActionRequest):
     return request.app.state.drafts.update(draft_id, body.expectedRevision, body.action)
 
 
+@router.post("/{draft_id}/actions/batch")
+def update_draft_batch(request: Request, draft_id: str, body: ActionBatchRequest):
+    return request.app.state.drafts.update(draft_id, body.expectedRevision, body.actions)
+
+
 @router.put("/{draft_id}/evidence/{evidence_id}")
 async def upload_evidence(request: Request, draft_id: str, evidence_id: str, fileName: str = Query(max_length=255)):
     length = request.headers.get("content-length")
@@ -85,8 +96,8 @@ def download_evidence(request: Request, draft_id: str, evidence_id: str):
 
 
 @router.delete("/{draft_id}/evidence/{evidence_id}", status_code=204)
-def delete_evidence(request: Request, draft_id: str, evidence_id: str):
-    request.app.state.drafts.delete_evidence(draft_id, evidence_id)
+def delete_evidence(request: Request, draft_id: str, evidence_id: str, unreferencedOnly: bool = False):
+    request.app.state.drafts.delete_evidence(draft_id, evidence_id, unreferenced_only=unreferencedOnly)
     return Response(status_code=204)
 
 

@@ -145,9 +145,12 @@ class LibraryCacheTests(unittest.TestCase):
         self.assertEqual(self.worker.call_count, 1)
         self.assertEqual(self.calls, [])
         self.offline = True
+        reads = list(self.storage.reads)
+        self.storage.fail_list = True
         with self.client() as client:
             first = client.get('/api/template-library').json()
             self.assertEqual(first['count'], 1)
+            self.assertFalse(first['syncing'], 'opening a cached catalog must not start a remote scan')
             body = self.settled(client)
             self.assertEqual(body['errors'], [])
             before = len(self.calls)
@@ -161,6 +164,32 @@ class LibraryCacheTests(unittest.TestCase):
             self.assertEqual(len(self.calls), before)
             self.assertEqual(self.worker.call_count, 1)
             self.assertEqual(client.get(f'{prefix}/reconstruction?sha256={"0" * 64}').status_code, 409)
+        self.assertEqual(self.storage.reads, reads)
+
+    def test_idle_polling_never_rescans_minio_but_explicit_refresh_does(self):
+        with self.client() as client:
+            self.settled(client)
+            reads = list(self.storage.reads)
+            with patch('backend.app.library_sync.time.monotonic', return_value=time.monotonic() + 3600):
+                body = client.get('/api/template-library').json()
+                self.assertFalse(body['syncing'])
+                self.assertEqual(body['count'], 1)
+            self.assertEqual(self.storage.reads, reads)
+            self.settled(client, refresh=True)
+            self.assertGreater(len(self.storage.reads), len(reads))
+
+    def test_restart_with_an_initialized_empty_catalog_does_not_query_minio(self):
+        self.records = []
+        with self.client() as client:
+            first = self.settled(client)
+            self.assertTrue(first['initialized'])
+        self.storage.fail_list = True
+        with self.client() as client:
+            body = client.get('/api/template-library').json()
+            self.assertTrue(body['initialized'])
+            self.assertFalse(body['syncing'])
+            self.assertEqual(body['count'], 0)
+            self.assertEqual(body['errors'], [])
 
     def test_new_and_deleted_templates_require_apply_and_unchanged_models_are_reused(self):
         with self.client() as client:
@@ -204,8 +233,12 @@ class LibraryCacheTests(unittest.TestCase):
             published = client.post(f"/api/component-drafts/{draft['draftId']}/publish", json={'expectedRevision': 1}).json()
             self.assertEqual(self.settled(client)['count'], 2)
         self.offline = True
+        self.storage.fail_list = True
         with self.client() as client:
-            self.settled(client)
+            body = self.settled(client)
+            self.assertEqual(body['errors'], [])
+            self.assertFalse(body['syncing'])
+            self.assertEqual(body['count'], 2)
             with patch('backend.app.components.publications.ComponentPublications._metadata', side_effect=RuntimeError('offline')):
                 detail = client.get('/api/published-components/' + published['publicationId'])
                 self.assertEqual(detail.status_code, 200, detail.text)
@@ -217,17 +250,42 @@ class LibraryCacheTests(unittest.TestCase):
     def test_engine_change_rechecks_using_local_package_and_source_change_has_no_cache(self):
         from dataclasses import replace
         with self.client() as client:
-            self.assertEqual(self.settled(client)['count'], 1)
+            initial = self.settled(client)
+            self.assertEqual(initial['count'], 1)
         package_key = f"{self.settings.minio.prefix}/version-1/template.rwpart"
         downloads = self.storage.reads.count(package_key)
+        reads = list(self.storage.reads)
+        self.storage.fail_list = True
         with patch('backend.app.library_cache.engine_version', return_value='new-engine'):
             with self.client() as client:
-                self.assertEqual(self.settled(client)['count'], 1)
+                body = self.settled(client)
+                self.assertEqual(body['count'], 1)
+                self.assertEqual(body['errors'], [])
+                self.assertEqual(body['checkedAt'], initial['checkedAt'])
         self.assertEqual(self.worker.call_count, 2)
         self.assertEqual(self.storage.reads.count(package_key), downloads)
+        self.assertEqual(self.storage.reads, reads)
+        self.storage.fail_list = False
         self.offline = True
         with self.client(replace(self.settings, api_key='another-user')) as client:
             self.assertEqual(self.settled(client)['count'], 1)
+
+    def test_engine_recheck_with_missing_local_package_requires_explicit_refresh(self):
+        import sqlite3
+
+        with self.client() as client:
+            self.settled(client)
+        with closing(sqlite3.connect(self.settings.draft_db)) as db, db:
+            db.execute('DELETE FROM library_packages')
+        reads = list(self.storage.reads)
+        with patch('backend.app.library_cache.engine_version', return_value='new-engine'):
+            with self.client() as client:
+                body = self.settled(client)
+                self.assertEqual(body['errors'], ['LIBRARY_CACHE_MISS'])
+                self.assertEqual(self.storage.reads, reads)
+                repaired = self.settled(client, refresh=True)
+                self.assertEqual(repaired['errors'], [])
+                self.assertEqual(repaired['count'], 1)
 
     def test_cached_model_never_bypasses_package_identity_and_metadata_refresh(self):
         with self.client() as client:
@@ -297,11 +355,12 @@ class LibraryCacheTests(unittest.TestCase):
         from types import SimpleNamespace
 
         async def scenario():
-            sync = LibrarySync(SimpleNamespace(state=SimpleNamespace(library_cache=None)))
+            cache = SimpleNamespace(catalog=lambda kind: {'initialized': False})
+            sync = LibrarySync(SimpleNamespace(state=SimpleNamespace(library_cache=cache)))
             entered, release = asyncio.Event(), asyncio.Event()
             calls = []
 
-            async def parts():
+            async def parts(**kwargs):
                 calls.append('parts')
                 entered.set()
                 await release.wait()
@@ -317,6 +376,30 @@ class LibraryCacheTests(unittest.TestCase):
             release.set()
             await sync.task
             self.assertEqual(calls.count('components'), 2)
+
+        asyncio.run(scenario())
+
+    def test_force_requested_before_local_bootstrap_starts_checks_remote_sources(self):
+        from backend.app.library_sync import LibrarySync
+        from types import SimpleNamespace
+
+        async def scenario():
+            cache = SimpleNamespace(catalog=lambda kind: {'initialized': True}, unchecked_parts=lambda: [object()])
+            sync = LibrarySync(SimpleNamespace(state=SimpleNamespace(library_cache=cache)))
+            calls = []
+
+            async def parts(*, local=False):
+                calls.append(('parts', local))
+
+            async def components():
+                calls.append(('components', False))
+
+            sync.sync_parts, sync.sync_components = parts, components
+            sync.start()
+            sync.start(force=True)
+            await sync.task
+            self.assertIn(('parts', False), calls)
+            self.assertIn(('components', False), calls)
 
         asyncio.run(scenario())
 

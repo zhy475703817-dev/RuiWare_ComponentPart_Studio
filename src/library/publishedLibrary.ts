@@ -39,6 +39,7 @@ export function parsePublishedTemplates(value: unknown): PublishedTemplate[] {
 }
 
 const errorMessages: Record<string, string> = {
+  LIBRARY_CACHE_MISS: "本地模板包缓存缺失，请点击刷新发布库重新获取。",
   REMOTE_STORAGE_INTEGRITY_ERROR: "\u6a21\u677f\u5305\u6821\u9a8c\u5931\u8d25\uff0c\u8bf7\u8054\u7cfb\u53d1\u5e03\u8005\u786e\u8ba4\u53d1\u5e03\u7248\u672c\u3002",
   COMPONENT_LIBRARY_NOT_CONFIGURED: "尚未配置发布库连接密钥，请按接入说明完成本机配置后重启组件平台。",
   COMPONENT_LIBRARY_INVALID_URL: "发布库服务地址配置不正确，请检查本机配置后重启组件平台。",
