@@ -16,6 +16,8 @@ import { alignInterfaceFaces } from "../domain/faceAlignment";
 import { loadConnectionGeometry } from "../library/connectionGeometry";
 import { connectionStateKey } from "../domain/connectionState";
 import { useModelEditing } from "./useModelEditing";
+import { canEnterStage } from "../domain/selectionProgress";
+import { confirmSelection, fetchRecipes, type ComponentRecipe } from "../library/componentSelection";
 
 const initialMessage = "完善组件定义信息后，可进入装配阶段选择成员";
 
@@ -35,6 +37,17 @@ export function useComponentWorkspace() {
   const [adding, setAdding] = useState(false);
   const addingLock = useRef(false);
   const [libraryRefreshToken, setLibraryRefreshToken] = useState(0);
+  const [recipes, setRecipes] = useState<ComponentRecipe[]>([]);
+  const [recipeError, setRecipeError] = useState("");
+  const [recipeReload, setRecipeReload] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setRecipeError("");
+    void fetchRecipes(abort.signal).then(result => setRecipes(result.items)).catch(error => {
+      if (!abort.signal.aborted) setRecipeError(error instanceof Error ? error.message : "组件模板目录读取失败。");
+    });
+    return () => abort.abort();
+  }, [recipeReload]);
   const { document, checks } = shared;
   const model = useModelEditing({ controller, draftId: shared.draftId, document,
     enabled: (shared.status === "ready" || shared.status === "saving") && !publishing && !adding,
@@ -107,10 +120,50 @@ export function useComponentWorkspace() {
   function dispatch(action: ComponentAction) { return controller.current?.dispatch(action) ?? false; }
 
   function setStage(next: StageId) {
+    const current = controller.current?.getSnapshot() ?? shared;
+    const access = stageAccess(next, current);
+    if (!access.allowed) { setMessage(access.reason); return; }
     setStageState(next);
     const url = new URL(window.location.href);
     url.searchParams.set("stage", next);
     window.history.replaceState(null, "", url);
+  }
+
+  function stageAccess(next: StageId, current = shared) {
+    const codeUnique = !current.items.some(item => item.draftId !== current.draftId && item.code?.toUpperCase() === current.document.definition.code.toUpperCase());
+    return canEnterStage(current.document, next, { ...current, codeUnique });
+  }
+
+  useEffect(() => {
+    if (shared.status === "loading" || shared.status === "saving" || shared.dirty) return;
+    const access = stageAccess(stage);
+    if (!access.allowed) {
+      const fallback = stageAccess("assembly").allowed ? "assembly" : "definition";
+      setStageState(fallback);
+      const url = new URL(window.location.href);
+      url.searchParams.set("stage", fallback);
+      window.history.replaceState(null, "", url);
+      setMessage(access.reason);
+    }
+  }, [shared.draftId, shared.document.assemblyPlan, shared.status, stage]);
+
+  async function confirmPartSelection() {
+    const workspace = controller.current;
+    if (!workspace || !editable || addingLock.current) return;
+    const draftId = workspace.getSnapshot().draftId;
+    addingLock.current = true; setAdding(true);
+    try {
+      await workspace.flush();
+      const current = workspace.getSnapshot();
+      if (!draftId || current.draftId !== draftId || current.dirty || current.status !== "ready") throw new Error("请先处理草稿保存状态。");
+      setMessage("正在校验规格并建立独立装配成员…");
+      await confirmSelection(draftId, current.document.revision);
+      if (controller.current !== workspace || workspace.getSnapshot().draftId !== draftId) return;
+      await workspace.reload();
+      setPreviewTemplate(null);
+      setMessage("选型已确认。可继续配置连接、接口及参数。");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "确认选型失败，请重试。"); }
+    finally { addingLock.current = false; setAdding(false); }
   }
 
   function resetSelection() {
@@ -269,6 +322,7 @@ export function useComponentWorkspace() {
   async function addPublishedTemplate(template: PublishedTemplate) {
     const workspace = controller.current;
     if (!workspace || !editable || addingLock.current) return;
+    if (workspace.getSnapshot().document.assemblyPlan) { setMessage("请点击预设位置选择零件。"); return; }
     addingLock.current = true;
     const draftId = workspace.getSnapshot().draftId;
     setAdding(true);
@@ -339,6 +393,7 @@ export function useComponentWorkspace() {
   return { document, dispatch, stage, setStage, selectedMemberId, selectedMemberIds, setSelectedMemberId, selectMembers, previewTemplate, setPreviewTemplate,
     selectionResetToken, message: syncMessage, setMessage, checks, newDraft, removeMember, addMate, connectInterfaces, removeConnection, setInterfaceExposure, renamePort, setInterfaceType, setInterfaceConnectableTypes, addSlot, patchSlot, removeSlot, exportDraft,
     shared, editable, selectDraft, publishDraft, publishing, adding, addPublishedTemplate, libraryRefreshToken,
+    recipes, recipeError, retryRecipes: () => setRecipeReload(value => value + 1), stageAccess, confirmPartSelection,
     copyMember, duplicateMembers, copySelection, startPaste, cancelPaste, pasteAt, pasteMembers, pasteAnchor,
     removeSelection, toggleGroup, enterComponent,
     moveMember, transformMember, transformMembers, setPlanarMovement, groundMember, undoModel, undoCount, undoing,

@@ -67,6 +67,14 @@ FastAPI 提供 `/api/health`、`/api/published-templates`、兼容 STL 预览接
 
 定义阶段主区域仅显示组件定义表单、组件选择器和新增操作，不挂载发布库、3D 画布或草稿管理侧栏；其他阶段显示原发布库、画布和阶段面板。顶部持续显示当前组件名称和编码。草稿后端自动保存，Agent 通过 MCP 读取和修改同一份后端草稿。编码格式及唯一性由前后端共同校验，新建草稿自动分配 `CMP-NNNN` 编码。阶段切换不清理草稿成员或参数。
 
+## 固定组成与选型
+
+`components/component_recipes.py` 维护立柱、横梁两套目录，`selection_catalog.py` 复用已校验发布包和公开参数提供分类与规格。历史产品分类通过 `part_families.json` 的明确 templateId 映射，不将制造工艺分类或名称猜测当产品分类。`selection.py` 在内存构造所有所选成员，复用 `assembly.build_part_member` 的真实 CAD 定义，再通过仓储现有严格修订事务保存一次；REST 与 MCP 调用同一入口。
+
+`ComponentDocument.assemblyPlan` 是可选字段，缺省旧文档不补入、不改变其哈希。选型位置与既有 `ComponentSlot` 独立；后者继续表达接口替换契约。组成版本、固定发布引用、规格参数和位置成员绑定持久化，确认值只由服务端生成。导入新草稿清除旧确认值。修改选型或成员规格使确认失效，位姿调整和合法参数联动保留位置身份；完整几何验收仍绑定当前修订。
+
+网页新增草稿启用固定模板流程，MCP 可用 `assemblyPlan.recipe.set` 显式启用。`ComponentPartSelection` 展示位置进度、按类候选、真实规格及参数输入；`selectionProgress` 统一控制导航、下一步及 URL 恢复。未选齐不运行 CAD 验收，不允许确认或推进后续阶段。旧草稿不强制迁移。
+
 ## 三类状态
 
 1. 工程文档：定义、成员、连接、接口、槽位、参数、绑定、规则。后端 `components` 服务是持久化编辑、验证、导出的权威实现，SQLite 事务检查 `expectedRevision` 并保存。前端 `componentReducer` 仅将待保存动作投影为即时输入显示，服务端结果确认后替换；跨语言测试检查兼容行为。有效编辑增加修订号，新建创建独立草稿。
@@ -89,7 +97,7 @@ FastAPI 提供 `/api/health`、`/api/published-templates`、兼容 STL 预览接
 
 MCP `/mcp` 与 REST 共用 `DraftRepository`、HTTP 客户端和预览缓存，MCP 会话管理器由 FastAPI lifespan 启停。模板读取接收后端 state，几何任务由自身持有的 app 取得服务；REST 与 MCP 直接调用同一业务入口，不构造虚假的 HTTP Request。MCP 工具不会模拟浏览器点击，模型返回固定发布哈希的绝对下载 URL。详见 [MCP 接入](MCP.md)。
 
-MCP 当前提供 66 个工具，按草稿、完整编辑动作、装配、发布库和维护拆分注册。原子批量动作、CAD 自动放置/对齐都复用后端动作验证，并在一次 SQLite 事务中保存一个修订。几何应用/撤销也接收服务入口指定的 actor；MCP 统一记为 agent，REST 记为 user，网页差异和用户优先合并覆盖两类路径。MCP 统一入口为所有草稿编辑结果附加当前修订制作检查，选型工具复用参数重建接口，不依赖旧 STL。清理工具复用 REST 业务处理与原有备份/引用/审计保护，并把 HTTP 失败及部分清理失败映射为结构化 MCP 错误。
+MCP 当前提供 70 个工具，按草稿、完整编辑动作、装配、发布库和维护拆分注册。原子批量动作、CAD 自动放置/对齐都复用后端动作验证，并在一次 SQLite 事务中保存一个修订。几何应用/撤销也接收服务入口指定的 actor；MCP 统一记为 agent，REST 记为 user，网页差异和用户优先合并覆盖两类路径。MCP 统一入口为所有草稿编辑结果附加当前修订制作检查，选型工具复用参数重建接口，不依赖旧 STL。清理工具复用 REST 业务处理与原有备份/引用/审计保护，并把 HTTP 失败及部分清理失败映射为结构化 MCP 错误。
 
 发布门槛由当前修订的自动制作验收证据控制；包内 qualification.json 绑定文档及配置哈希。发布回读同时返回 qualification、参考附件和 readiness，区分模板可复用与工程验算完成。参考附件经同一事务校验后打包到可选 evidence.json，旧包缺附件或证据仍可读取但不会宣称交付齐全。完整 MCP 制作、验收、发布和嵌套复用通过真实 CAD 集成测试，见 docs/MCP.md 的 Agent 工作流。
 

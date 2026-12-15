@@ -113,6 +113,23 @@ def component_member(publication):
         "parameterDefinitions": definitions, "interfaces": interfaces, "instanceDocument": deepcopy(publication.get('instanceDocument') or document)}
 
 
+async def build_part_member(app, publication_id, sha256, values=None):
+    from ..reconstruction import _read_template, editable_parameters
+    publication, draft, material = await _read_template(app.state, publication_id, sha256)
+    values = values if values is not None else {p['id']: p['default'] for p in editable_parameters(draft)}
+    try:
+        async with app.state.reconstruction_slots:
+            shape = await asyncio.to_thread(CadProvider({(publication_id, sha256.lower()): (draft, material)}).evaluate,
+                {'publicationId': publication_id, 'sha256': sha256}, values)
+    except (ValueError, RuntimeError):
+        raise ComponentError(422, 'ASSEMBLY_GEOMETRY_UNAVAILABLE') from None
+    return {'id': str(uuid4()), 'name': publication.name, 'code': publication.code, 'role': publication.name,
+        'template': {'publicationId': publication_id, 'templateId': publication.templateId, 'version': publication.version, 'sha256': sha256},
+        'position': [0, 0, 0], 'rotation': [0, 0, 0],
+        'parameterValues': {**{p['id']: p['default'] for p in shape.definitions}, **values},
+        'parameterDefinitions': shape.definitions, 'interfaces': shape.interfaces, 'resolvedInterfaces': shape.resolved}
+
+
 async def add_template_member(app, draft_id, revision, publication_id, sha256, kind, position=None):
     document = read_document(app, draft_id, revision)
     actions = []
@@ -125,19 +142,7 @@ async def add_template_member(app, draft_id, revision, publication_id, sha256, k
         member = component_member(publication)
         actions.append({"type": "interface.types.merge", "types": publication["document"].get("interfaceTypes", [])})
     else:
-        from ..reconstruction import _read_template, editable_parameters
-        publication, draft, material = await _read_template(app.state, publication_id, sha256)
-        values = {p["id"]: p["default"] for p in editable_parameters(draft)}
-        try:
-            async with app.state.reconstruction_slots:
-                shape = await asyncio.to_thread(CadProvider({(publication_id, sha256.lower()): (draft, material)}).evaluate,
-                    {"publicationId": publication_id, "sha256": sha256}, values)
-        except (ValueError, RuntimeError):
-            raise ComponentError(422, "ASSEMBLY_GEOMETRY_UNAVAILABLE") from None
-        member = {"id": str(uuid4()), "name": publication.name, "code": publication.code, "role": publication.name,
-            "template": {"publicationId": publication_id, "templateId": publication.templateId, "version": publication.version, "sha256": sha256},
-            "position": [0, 0, 0], "rotation": [0, 0, 0], "parameterValues": {p["id"]: p["default"] for p in shape.definitions},
-            "parameterDefinitions": shape.definitions, "interfaces": shape.interfaces, "resolvedInterfaces": shape.resolved}
+        member = await build_part_member(app, publication_id, sha256)
     if position is not None:
         member["position"] = position
     actions.append({"type": "member.add", "member": member})

@@ -49,7 +49,7 @@
 
 ## 工具
 
-当前注册 **66 个工具**，提供中文说明和 JSON 输入 schema，返回文本及 `structuredContent`。读取和修改工具有相应的只读/破坏性提示。删除、批量动作和包含自动清理的发布库同步标记为破坏性操作。草稿编辑携带 `expectedRevision`；后台任务、发布库维护等按各自 schema 调用。
+当前注册 **70 个工具**，提供中文说明和 JSON 输入 schema，返回文本及 `structuredContent`。读取和修改工具有相应的只读/破坏性提示。删除、批量动作和包含自动清理的发布库同步标记为破坏性操作。草稿编辑携带 `expectedRevision`；后台任务、发布库维护等按各自 schema 调用。
 
 | 工具 | 功能 |
 | --- | --- |
@@ -133,6 +133,31 @@
 草稿根层的参考附件在发布时从同一数据库事务读取、校验 SHA-256 并写入可选 `evidence.json`；发布详情返回内嵌数据的 `evidenceFiles`，不依赖原草稿数据库。新包附件篡改会校验失败；旧包只有附件元数据时 `attachmentsComplete: false`。嵌套组件保留固定发布引用，它自己的参考附件从对应子组件发布包读取。
 
 接口五金的 `hardware` 支持 `mode`、`items`、可选 `note` 和 `scenarioId`；`component_get_publication` 完整返回这些字段，`component_apply_actions` 的 `interface.hardware.set` 可以保存它们。`component_add_template_member` 会补读固定版本的嵌套组件，在独立的 `instanceDocument` 中保留内部连接和五金，避免只继承公开接口而漏计子组件用量。发布原文及验收哈希保持不变。
+
+## 固定组件模板选型
+
+新增四个工具：
+
+| 工具 | 功能 |
+| --- | --- |
+| `component_get_recipes` | 读取立柱（两立柱、横撑、斜撑）和横梁（梁体、两柱爪）固定组成及位置 ID |
+| `component_get_selection_parts` | 按位置的 family 读取明确分类的候选 |
+| `component_get_selection_options` | 用 publicationId + sha256 读取真实规格及公开参数 |
+| `component_confirm_selection` | 用 draftId + expectedRevision 校验全套选型并一次建立独立成员 |
+
+新工作流：新建草稿 → `assemblyPlan.recipe.set` → 查询对应种类及规格 → 对每个位置提交 `assemblyPlan.selection.set` → `component_confirm_selection` → 配置连接、接口、参数和撑杆补齐规则 → 几何验收 → 发布。两个新动作通过 `component_apply_actions` 保存，输入形式如下：
+
+```json
+{"type":"assemblyPlan.recipe.set","recipeId":"beam","recipeVersion":1}
+```
+
+```json
+{"type":"assemblyPlan.selection.set","positionId":"claw-1","selection":{"template":{"publicationId":"实际发布编号","templateId":"实际模板编号","version":1,"sha256":"实际64位SHA-256"},"variantId":"源包真实规格ID","parameterValues":{}}}
+```
+
+引用及参数必须取自实际返回值；示例中的中文是说明。清空位置时传 `selection: null`。同一模板可用于多个位置，确认时生成独立成员；客户端不能用动作直接设置确认哈希。更换选型、零件引用或成员规格后须重新确认。未确认草稿不启动 CAD 验收；选型确认不表示连接完成。旧草稿可保留原编辑流程。
+
+网页 REST 对应：`GET /api/component-recipes`、`GET /api/component-selection/parts?family=...`、`GET /api/component-selection/parts/{id}/options?sha256=...`、`POST /api/component-drafts/{id}/selection/confirm`（body 为 expectedRevision）。
 
 ## 默认 AI 制作要求
 

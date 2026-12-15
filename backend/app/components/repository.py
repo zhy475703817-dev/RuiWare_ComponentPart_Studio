@@ -68,6 +68,8 @@ class DraftRepository:
             document = create_component_document()
         else:
             document = ComponentDocument.model_validate(document.model_dump(by_alias=True))
+        if document.assemblyPlan is not None:
+            document.assemblyPlan.confirmedSelectionHash = None
         if name is not None:
             data = document.model_dump(by_alias=True)
             data["definition"]["name"] = name
@@ -188,7 +190,7 @@ class DraftRepository:
                     SUM(CASE WHEN actor = 'agent' THEN 1 ELSE 0 END) AS agents
                     FROM component_draft_changes WHERE draft_id = ? AND revision > ? AND revision <= ?""",
                     (draft_id, expected_revision, document.revision)).fetchone()
-                reconciled = (actor == "user" and all(item.type not in ("reset", "model.restore") for item in actions) and expected_revision < document.revision
+                reconciled = (actor == "user" and all(item.type not in ("reset", "model.restore", 'assemblyPlan.recipe.set', 'assemblyPlan.selection.set') for item in actions) and expected_revision < document.revision
                               and history["total"] == history["agents"] == document.revision - expected_revision)
                 if not reconciled:
                     raise ComponentError(409, "REVISION_CONFLICT", self._envelope(connection, draft_id, document, expected_revision))

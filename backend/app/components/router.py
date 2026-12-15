@@ -4,10 +4,34 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from .models import ActionBatchRequest, ActionRequest, CreateDraftRequest, PublishRequest
+from .component_recipes import RECIPES
+from .selection import confirm_selection
+from .selection_catalog import list_selection_parts, selection_options
 
 
 router = APIRouter(prefix="/api/component-drafts", tags=["组件草稿"])
 publication_router = APIRouter(prefix="/api/published-components", tags=["组件发布库"])
+selection_router = APIRouter(prefix='/api', tags=['组件选型'])
+
+
+@selection_router.get('/component-recipes')
+def get_recipes():
+    return {'items': list(RECIPES.values()), 'count': len(RECIPES)}
+
+
+@selection_router.get('/component-selection/parts')
+def selection_parts(request: Request, family: str):
+    return list_selection_parts(request.app.state, family)
+
+
+@selection_router.get('/component-selection/parts/{publication_id}/options')
+async def part_options(request: Request, publication_id: str, sha256: str = Query(pattern=r'^[a-fA-F0-9]{64}$')):
+    return await selection_options(request.app.state, publication_id, sha256)
+
+
+@router.post('/{draft_id}/selection/confirm')
+async def confirm_draft_selection(request: Request, draft_id: str, body: PublishRequest):
+    return await confirm_selection(request.app, draft_id, body.expectedRevision)
 
 
 @publication_router.get("")

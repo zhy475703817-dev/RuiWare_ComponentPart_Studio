@@ -1,0 +1,17 @@
+.component-selection { display: grid; gap: 12px; }
+.selection-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.selection-heading h3 { margin: 0; }
+.selection-heading span { font-size: 12px; color: #64748b; white-space: nowrap; }
+.selection-positions { display: grid; gap: 7px; }
+.selection-position, .selection-template-title { display: grid; gap: 5px; width: 100%; padding: 11px; text-align: left; border: 1px solid #dbe2eb; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.selection-position small, .selection-template-title small { color: #64748b; font-size: 11px; }
+.selection-position.active { border-color: #7952a8; background: #f6f2fb; }
+.selection-shortcuts, .selection-confirm { display: flex; flex-wrap: wrap; gap: 8px; }
+.selection-confirm p { width: 100%; }
+.selection-template { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+.selection-template-title { border: 0; border-radius: 0; }
+.selection-template form { display: grid; gap: 10px; padding: 12px; border-top: 1px solid #e2e8f0; }
+.selection-template label { display: grid; gap: 5px; font-size: 12px; }
+.selection-template input, .selection-template select { min-width: 0; width: 100%; }
+.recipe-picker { display: grid; gap: 8px; margin-bottom: 18px; }
+.recipe-picker select { max-width: 400px; }
