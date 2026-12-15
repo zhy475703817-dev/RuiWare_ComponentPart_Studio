@@ -6,6 +6,7 @@ import type { InterfaceSelection, ResolvedPartInterface } from "../domain/compon
 import { ComponentViewport } from "../viewport/ComponentViewport";
 import { DefinitionStage } from "../stages/DefinitionStage";
 import { AssemblyStage } from "../stages/AssemblyStage";
+import { ComponentPartSelection } from "../stages/ComponentPartSelection";
 import { InterfacesStage } from "../stages/InterfacesStage";
 import { ParametersStage } from "../stages/ParametersStage";
 import { HardwareSummary } from "../stages/HardwareSummary";
@@ -38,6 +39,7 @@ export function App() {
   const workspace = useComponentWorkspace();
   const { document, dispatch, stage, checks } = workspace;
   const { members, mates } = document.assembly;
+  const recipe = workspace.recipes.find(item => item.id === document.assemblyPlan?.recipeId);
   const resize = useGeometryResize(workspace.shared.draftId, document, workspace.editable && !workspace.shared.dirty, workspace.reloadDraft);
   const qualification = useQualification(workspace.shared.draftId, document.revision, workspace.editable && !workspace.shared.dirty && members.length > 0, workspace.reloadDraft);
   const visibleDocument = stage === "parameters" && resize.preview ? resize.preview : document;
@@ -109,14 +111,19 @@ export function App() {
   function renderStage() {
     switch (stage) {
       case "definition": return <DefinitionStage onEvidenceUploaded={workspace.onEvidenceUploaded} definition={document.definition} codeUnique={componentCodeUnique} draftId={workspace.shared.draftId} onChange={patch => dispatch({ type: "definition.patch", patch })}/>;
-      case "assembly": return <AssemblyStage members={members} mates={mates} onAddMate={workspace.addMate}
+      case "assembly": return <>{document.assemblyPlan && recipe && <ComponentPartSelection key={`${workspace.shared.draftId}:${recipe.id}`} recipe={recipe} plan={document.assemblyPlan}
+        disabled={!workspace.editable || resizeBusy} dirty={workspace.shared.dirty} confirming={workspace.adding}
+        onSelect={(positionId, selection) => dispatch({ type: "assemblyPlan.selection.set", positionId, selection })}
+        onConfirm={() => { void workspace.confirmPartSelection(); }} onNext={() => workspace.setStage("interfaces")} onPreview={workspace.setPreviewTemplate}/>}
+        {document.assemblyPlan && !recipe && <p role="status">{workspace.recipeError || "正在读取组件模板…"}<button className="ghost" onClick={workspace.retryRecipes}>重试</button></p>}
+        {(!document.assemblyPlan || document.assemblyPlan.confirmedSelectionHash) && <AssemblyStage members={members} mates={mates} onAddMate={workspace.addMate}
         selectedMember={members.find(member => member.id === workspace.selectedMemberId)} bindings={document.bindings}
         onMemberChange={patch => {
           const member = members.find(item => item.id === workspace.selectedMemberId);
           if (!member) return;
           if (patch.position || patch.rotation) workspace.transformMember(member.id, patch.position || member.position, patch.rotation || member.rotation);
           else dispatch({ type: "member.patch", id: member.id, patch });
-        }}/>
+        }}/>}</>;
       case "interfaces": return <InterfacesStage document={document} members={members} ports={document.ports} slots={document.slots} mates={mates} interfaceTypes={document.interfaceTypes ?? []} selectedInterface={selectedInterface} interfacePreview={interfacePreview} editable={workspace.editable} onSelectInterface={selectInterface} onConnect={workspace.connectInterfaces} onRemoveConnection={workspace.removeConnection} onSetInterfaceExposure={workspace.setInterfaceExposure} onSetInterfaceType={workspace.setInterfaceType} onSetInterfaceConnectableTypes={workspace.setInterfaceConnectableTypes} onSetInterfaceHardware={(memberId, interfaceId, hardware) => dispatch({ type: "interface.hardware.set", memberId, interfaceId, hardware })} onRenamePort={workspace.renamePort} onAddSlot={workspace.addSlot} onPatchSlot={workspace.patchSlot} onRemoveSlot={workspace.removeSlot}/>;
       case "parameters": return <ParametersStage hardwarePanel={<HardwareSummary inline document={document}/>} geometryReadOnly={Boolean(document.geometryDesign) || resizeBusy} geometryPanel={<GeometryResizePanel resize={resize} document={document} draftId={workspace.shared.draftId}/>} parameters={document.parameters} bindings={document.bindings} patterns={document.patterns} rules={document.rules} members={members} definitionName={document.definition.name} definitionCode={document.definition.code} onChange={(id, value) => dispatch({ type: "parameter.value", id, value })} onBindingChange={(id, binding) => dispatch({ type: "binding.set", id, binding })} onAddParameter={parameter => dispatch({ type: "parameter.add", parameter })} onRemoveParameter={id => dispatch({ type: "parameter.remove", id })} onAddPattern={pattern => dispatch({ type: "pattern.add", pattern })} onRemovePattern={id => dispatch({ type: "pattern.remove", id })} onAddRule={rule => dispatch({ type: "rule.add", rule })} onRemoveRule={id => dispatch({ type: "rule.remove", id })}/>;
       case "rules": return <RulesStage rules={document.rules} onChange={(id, expression) => dispatch({ type: "rule.expression", id, expression })}/>;
@@ -125,7 +132,7 @@ export function App() {
     }
   }
 
-  return <WorkspaceLayout stage={stage} onStageChange={workspace.setStage} onNew={workspace.newDraft} onExport={workspace.exportDraft} componentName={document.definition.name} componentCode={document.definition.code} message={workspace.message} revision={document.revision}
+  return <WorkspaceLayout stage={stage} onStageChange={workspace.setStage} stageAccess={workspace.stageAccess} onNew={workspace.newDraft} onExport={workspace.exportDraft} componentName={document.definition.name} componentCode={document.definition.code} message={workspace.message} revision={document.revision}
     definitionContent={<>
       <header className="definition-heading"><h1>组件定义</h1><p>完善组件基本信息、设计说明与初步要求。</p></header>
       <div className="definition-toolbar">
@@ -137,18 +144,26 @@ export function App() {
       </div>
       {draftRecovery}
       <section className="inspector-section" aria-label="组件定义信息">
+        <div className="recipe-picker"><label htmlFor="component-recipe">组件模板{document.assemblyPlan ? "（必选）" : ""}</label>
+          <select id="component-recipe" value={document.assemblyPlan?.recipeId ?? ""} disabled={!workspace.editable || members.length > 0 || !workspace.recipes.length} onChange={event => {
+            const recipeId = event.target.value as "beam" | "upright-frame";
+            if (recipeId) dispatch({ type: "assemblyPlan.recipe.set", recipeId, recipeVersion: 1 });
+          }}><option value="" disabled>{document.assemblyPlan ? "请选择组件模板" : "原有组件流程"}</option>{workspace.recipes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+          {recipe && <small className="hint">组成：{recipe.positions.map(p => p.label).join("、")}。{recipe.id === "upright-frame" && "横撑、斜撑选择原型，实际数量由后续高度和补齐规则决定。"}</small>}
+          {workspace.recipeError && <div role="alert">{workspace.recipeError}<button className="ghost" onClick={workspace.retryRecipes}>重试</button></div>}
+        </div>
         <fieldset className="stage-fields" disabled={!workspace.editable || resize.applying}>{renderStage()}</fieldset>
-        <div className="definition-next"><span>填写内容自动保存，可随时返回完善。</span><button type="button" className="primary" disabled={!workspace.editable || resize.applying} onClick={() => workspace.setStage("assembly")}>进入装配阶段</button></div>
+        <div className="definition-next"><span>{workspace.stageAccess("assembly").reason || "填写内容自动保存，可随时返回完善。"}</span><button type="button" className="primary" disabled={!workspace.editable || resize.applying || !workspace.stageAccess("assembly").allowed} onClick={() => workspace.setStage("assembly")}>进入装配阶段</button></div>
       </section>
     </>}
     library={<>
-      <PublishedTemplateLibrary onPreview={workspace.setPreviewTemplate} onAdd={workspace.addPublishedTemplate} onDragTemplate={setDragTemplate} memberPublicationIds={members.map(member => member.template.publicationId)} selectionResetToken={workspace.selectionResetToken} refreshToken={workspace.libraryRefreshToken} addDisabled={!workspace.editable || resizeBusy}/>
+      {document.assemblyPlan && recipe && stage === "assembly" ? <section className="inspector-section"><h3>{recipe.label}</h3><p>请在右侧按预设位置选择零件，展开模板可查看尺寸规格。</p><p className="hint">{workspace.adding ? "正在校验并建立装配成员…" : "点击零件模板可在中间预览模型。"}</p></section> : <PublishedTemplateLibrary onPreview={workspace.setPreviewTemplate} onAdd={workspace.addPublishedTemplate} onDragTemplate={setDragTemplate} memberPublicationIds={members.map(member => member.template.publicationId)} selectionResetToken={workspace.selectionResetToken} refreshToken={workspace.libraryRefreshToken} addDisabled={!workspace.editable || resizeBusy || Boolean(document.assemblyPlan)}/>}
       <div className="panel-title member-title"><span>组件成员</span><small>{members.length}</small></div>
-      {members.length === 0 && <p className="hint">暂无成员，点击发布库模板旁的加号或从发布详情加入组件。</p>}
+      {members.length === 0 && <p className="hint">{document.assemblyPlan ? "选齐所有位置并确认后，显示独立装配成员。" : "暂无成员，点击发布库模板旁的加号或从发布详情加入组件。"}</p>}
       {members.map(member => <div className={`member-row ${workspace.selectedMemberIds.includes(member.id) ? "selected" : ""} ${hoveredMemberId === member.id ? "hovered" : ""} ${compatibleIds.has(member.id) ? "compatible-candidate" : ""}`} key={member.id} onMouseEnter={() => setHoveredMemberId(member.id)} onMouseLeave={() => setHoveredMemberId(null)} title={member.name}>
         <button className="member-select" onClick={event => selectPanelMember(member.id, event.ctrlKey || event.metaKey ? "remove" : event.shiftKey ? "add" : "replace")}><span>{member.role}<small>{member.code} · V{member.template.version}</small></span></button>
-        <button className="member-remove" disabled={resizeBusy} onClick={() => workspace.copyMember(member.id)} aria-label={`复制成员 ${member.role}`} title="复制成员"><Copy size={14}/></button>
-        <button className="member-remove" disabled={resizeBusy} onClick={() => workspace.removeMember(member.id)} aria-label={`删除成员 ${member.role}`}><Trash2 size={14}/></button>
+        {!document.assemblyPlan && <><button className="member-remove" disabled={resizeBusy || !workspace.editable} onClick={() => workspace.copyMember(member.id)} aria-label={`复制成员 ${member.role}`} title="复制成员"><Copy size={14}/></button>
+        <button className="member-remove" disabled={resizeBusy || !workspace.editable} onClick={() => workspace.removeMember(member.id)} aria-label={`删除成员 ${member.role}`}><Trash2 size={14}/></button></>}
       </div>)}
     </>}
     viewport={<ComponentViewport readOnly={resizeBusy}

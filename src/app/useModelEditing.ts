@@ -115,6 +115,7 @@ export function useModelEditing({ controller, draftId, document, enabled, setMes
   function removeMembers(ids: string[]) {
     const current = controller.current?.getSnapshot().document;
     if (!editable || !current) return;
+    if (current.assemblyPlan) { setMessage("请在装配阶段的预设位置中清除或更换选型。"); return; }
     const next = ids.reduce((value, id) => componentReducer(value, { type: "member.remove", id }), current);
     if (!commitModel(modelSnapshot(next))) return;
     setSelectedMemberIds(selected => selected.filter(id => !ids.includes(id)));
@@ -124,6 +125,7 @@ export function useModelEditing({ controller, draftId, document, enabled, setMes
   function copyMember(id: string) {
     const current = controller.current?.getSnapshot().document;
     if (!current || !editable) return;
+    if (current.assemblyPlan) { setMessage("同一模板可用于多个预设位置，请在位置清单中选择。"); return; }
     const group = groupForMember(current.assembly, id);
     const result = cloneSelectionModel(current, group?.memberIds ?? [id], [40, 0, 0], () => crypto.randomUUID());
     if (!commitModel(result.model)) return;
@@ -134,6 +136,7 @@ export function useModelEditing({ controller, draftId, document, enabled, setMes
   function duplicateMembers(ids: string[], offset: Vector3) {
     const current = controller.current?.getSnapshot().document;
     if (!current || !editable || !offset.every(Number.isFinite) || offset.every(value => value === 0)) return;
+    if (current.assemblyPlan) { setMessage("固定组件请按预设位置选型。"); return; }
     const result = cloneSelectionModel(current, ids, offset, () => crypto.randomUUID());
     if (!result.memberIds.length || !commitModel(result.model)) return;
     selectMembers(result.memberIds);
@@ -158,6 +161,7 @@ export function useModelEditing({ controller, draftId, document, enabled, setMes
 
   function startPaste() {
     if (!editable || !clipboard.current) return;
+    if (controller.current?.getSnapshot().document.assemblyPlan) { setMessage("固定组件请按预设位置选型。"); return; }
     const copied = clipboard.current;
     pasteActive.current = true;
     setPasteMembers(resolveComponentComposition(copied.document).filter(member => copied.memberIds.includes(member.sourceMemberId)));

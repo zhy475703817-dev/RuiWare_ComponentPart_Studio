@@ -450,6 +450,20 @@ class GeometryDesign(ComponentModel):
     verification: dict[str, object] = Field(default_factory=dict)
 
 
+class PositionSelection(ComponentModel):
+    template: PartTemplateReference
+    variantId: str | None = None
+    parameterValues: dict[str, ParameterValue] = Field(default_factory=dict, max_length=64)
+
+
+class AssemblyPlan(ComponentModel):
+    recipeId: Literal['upright-frame', 'beam'] | None = None
+    recipeVersion: Literal[1] = 1
+    selections: dict[str, PositionSelection] = Field(default_factory=dict, max_length=4)
+    positionMemberIds: dict[str, str] = Field(default_factory=dict, max_length=4)
+    confirmedSelectionHash: str | None = None
+
+
 class ComponentDocument(ComponentModel):
     schemaVersion: Literal["component-1.0", "component-1.1"]
     templateKind: Literal["component"]
@@ -467,12 +481,15 @@ class ComponentDocument(ComponentModel):
     braceGenerationRules: list[BraceGenerationRule] = Field(default_factory=list, max_length=100)
     rules: list[ComponentRule]
     geometryDesign: GeometryDesign | None = None
+    assemblyPlan: AssemblyPlan | None = None
 
     @model_serializer(mode="wrap")
     def preserve_legacy_geometry(self, handler):
         data = handler(self)
         if "geometryDesign" not in self.model_fields_set:
             data.pop("geometryDesign", None)
+        if "assemblyPlan" not in self.model_fields_set:
+            data.pop("assemblyPlan", None)
         return data
 
     @model_validator(mode="after")
@@ -688,13 +705,25 @@ class ModelRestoreState(ComponentModel):
     interfaceTypes: list[ComponentInterfaceType] | None = Field(default=None, max_length=500)
 
 
+class RecipeSetAction(ComponentModel):
+    type: Literal['assemblyPlan.recipe.set']
+    recipeId: Literal['upright-frame', 'beam']
+    recipeVersion: Literal[1] = 1
+
+
+class SelectionSetAction(ComponentModel):
+    type: Literal['assemblyPlan.selection.set']
+    positionId: str
+    selection: PositionSelection | None
+
+
 class ModelRestoreAction(ComponentModel):
     type: Literal["model.restore"]
     model: ModelRestoreState
 
 
 TypedAction = Annotated[
-    ModelRestoreAction | ResetAction | DefinitionPatchAction | MemberAddAction | MemberPatchAction | MemberRemoveAction
+    RecipeSetAction | SelectionSetAction | ModelRestoreAction | ResetAction | DefinitionPatchAction | MemberAddAction | MemberPatchAction | MemberRemoveAction
     | MateAddAction | MateRemoveAction | SlotAddAction | SlotPatchAction | SlotRemoveAction | PortAddAction | PortRemoveAction | PortRenameAction | InterfaceTypeSetAction | InterfaceConnectableSetAction | InterfaceHardwareSetAction | InterfaceTypesMergeAction | ParameterValueAction | ParameterAddAction | ParameterRemoveAction | BindingSetAction | PatternAddAction | PatternRemoveAction | BraceRuleSetAction | RuleAddAction | RuleRemoveAction | RuleExpressionAction,
     Field(discriminator="type"),
 ]

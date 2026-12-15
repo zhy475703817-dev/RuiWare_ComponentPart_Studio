@@ -58,6 +58,7 @@ const errorMessage = (error: unknown): string => errorCode(error) === "REVISION_
 // front of the queue; transport failures and revision conflicts still keep
 // the pending input for an explicit retry/reload.
 const rejectedEditCodes = new Set([
+  "UNKNOWN_COMPONENT_RECIPE", "COMPONENT_RECIPE_REQUIRED", "SELECTION_POSITION_INVALID", "SELECTION_POSITION_REQUIRED", "RECIPE_CHANGE_REQUIRES_NEW_DRAFT",
   "GEOMETRY_RESIZE_REQUIRED",
   "INCOMPATIBLE_INTERFACE", "INTERFACE_REQUIRES_REVIEW", "ENDPOINT_ALREADY_CONSUMED", "DUPLICATE_CONNECTION", "INVALID_REFERENCE",
   "DUPLICATE_ID", "DUPLICATE_PORT", "INTERFACE_SNAPSHOT_MISMATCH",
@@ -446,7 +447,9 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 export const httpDraftApi: DraftApi = {
-  list: () => request(""), create: () => request("", {}),
+  list: () => request(""), create: () => request("", { document: { ...createComponentDocument(), assemblyPlan: {
+    recipeId: null, recipeVersion: 1, selections: {}, positionMemberIds: {}, confirmedSelectionHash: null,
+  } } }),
   get: (id, afterRevision) => request(`/${encodeURIComponent(id)}${afterRevision === undefined ? "" : `?afterRevision=${afterRevision}`}`),
   apply: (id, expectedRevision, action) => request(`/${encodeURIComponent(id)}/actions`, { expectedRevision, action }),
   applyBatch: (id, expectedRevision, actions) => request(`/${encodeURIComponent(id)}/actions/batch`, { expectedRevision, actions }),

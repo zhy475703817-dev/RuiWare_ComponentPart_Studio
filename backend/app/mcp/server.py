@@ -84,6 +84,7 @@ def create_mcp(owner: FastAPI, public_base_url: str) -> FastMCP:
     from .edit_tools import register as register_edits
     from .maintenance_tools import register as register_maintenance
     from .assembly_tools import register as register_assembly
+    from .selection_tools import register as register_selection
 
     async def invoke_with_authoring(function, *args, **kwargs):
         result = await invoke(function, *args, **kwargs)
@@ -108,4 +109,5 @@ def create_mcp(owner: FastAPI, public_base_url: str) -> FastMCP:
     register_edits(mcp, owner, invoke_with_authoring)
     register_maintenance(mcp, owner, invoke_with_authoring)
     register_assembly(mcp, owner, invoke_with_authoring)
+    register_selection(mcp, owner, invoke_with_authoring)
     return mcp

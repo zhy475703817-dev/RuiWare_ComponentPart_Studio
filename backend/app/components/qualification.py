@@ -14,6 +14,7 @@ from .resize_jobs import load_geometry
 from .resize_solver import ResizeSolver, ResizeFailure
 from .service import ComponentError, validate_component
 from .brace_policy import column_frame_members
+from .component_recipes import selection_confirmed
 
 
 class QualificationJobs:
@@ -31,6 +32,12 @@ class QualificationJobs:
         document = self.repository.get(draft_id)["document"]
         if expected_revision is not None and document["revision"] != expected_revision:
             raise ComponentError(409, "REVISION_CONFLICT")
+        if not selection_confirmed(document):
+            active = self.jobs.get(draft_id)
+            if active:
+                active['cancelled'] = True
+            return {**self.repository.qualification(draft_id), 'status': 'needs_input', 'deliveryReady': False,
+                    'message': '请先选齐所有预设位置的零件并确认选型。'}
         saved = self.repository.qualification(draft_id)
         active = self.jobs.get(draft_id)
         key = (document["revision"], digest(document), digest(saved["config"]))
@@ -54,6 +61,9 @@ class QualificationJobs:
                 "deliveryReady": job["report"]["status"] == "passed"}
 
     def status(self, draft_id):
+        if not selection_confirmed(self.repository.get(draft_id)['document']):
+            return {**self.repository.qualification(draft_id), 'status': 'needs_input', 'deliveryReady': False,
+                    'message': '请先完成组件选型。'}
         saved = self.repository.qualification(draft_id)
         job = self.jobs.get(draft_id)
         if job and not job["cancelled"] and saved.get("jobId") == job["report"]["jobId"]:
