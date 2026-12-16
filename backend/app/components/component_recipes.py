@@ -34,6 +34,9 @@ def selection_hash(plan):
 
 
 def selection_confirmed(document):
+    if document.get('uprightFrame'):
+        ids = {m['id'] for m in document['assembly']['members']}
+        return document['uprightFrame']['step'] == 'complete' and {'frame-column-left', 'frame-column-right'} <= ids
     plan = document.get('assemblyPlan')
     if plan is None:
         return True

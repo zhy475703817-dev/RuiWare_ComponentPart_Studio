@@ -58,6 +58,7 @@ const errorMessage = (error: unknown): string => errorCode(error) === "REVISION_
 // front of the queue; transport failures and revision conflicts still keep
 // the pending input for an explicit retry/reload.
 const rejectedEditCodes = new Set([
+  'FRAME_WORKFLOW_REQUIRED',
   "UNKNOWN_COMPONENT_RECIPE", "COMPONENT_RECIPE_REQUIRED", "SELECTION_POSITION_INVALID", "SELECTION_POSITION_REQUIRED", "RECIPE_CHANGE_REQUIRES_NEW_DRAFT",
   "GEOMETRY_RESIZE_REQUIRED",
   "INCOMPATIBLE_INTERFACE", "INTERFACE_REQUIRES_REVIEW", "ENDPOINT_ALREADY_CONSUMED", "DUPLICATE_CONNECTION", "INVALID_REFERENCE",
@@ -73,7 +74,7 @@ const legacyDimensionSpecs = [
 ] as const;
 
 function normalizeDraftDocument(document: ComponentDocument): ComponentDocument {
-  if (document.geometryDesign) return document;
+  if (document.geometryDesign || document.uprightFrame) return document;
   const interfaceTypes = Array.isArray(document.interfaceTypes) ? document.interfaceTypes : [];
   const members = Array.isArray(document.assembly?.members) ? document.assembly.members : [];
   const patterns = Array.isArray(document.patterns) ? document.patterns : [];

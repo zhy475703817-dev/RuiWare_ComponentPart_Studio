@@ -8,7 +8,7 @@ export type Qualification = {
   minimumDimensions?: number[]; maximumDimensions?: number[]; scope?: string;
   automaticRecoveries?: number; nominalRepairCount?: number;
   error?: { code: string; details: Array<{ message?: string }> };
-  cases: Array<{ label: string; dimensions: number[]; status: string; attempts?: number; error?: { message: string } }>;
+  cases: Array<{ label: string; dimensions: number[]; frameWidth?: number; frameHeight?: number; status: string; attempts?: number; error?: { message: string } }>;
 };
 
 export function useQualification(draftId: string | null, revision: number, enabled: boolean, reload: () => void) {

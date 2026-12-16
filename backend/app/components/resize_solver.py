@@ -191,6 +191,9 @@ class ResizeSolver:
         self.inspected = inspected
         self.started = time.monotonic()
         self.check()
+        if self.document.get('uprightFrame'):
+            self.bindings, self.by_path, self.leaves, self.geometry = [], {}, [], {}
+            return
         original_brace_members = {
             member['id']: member for member in self.original_document['assembly']['members']
         } if active_brace_rules(self.document) else {}
@@ -447,6 +450,12 @@ class ResizeSolver:
         self.relations = list(unique.values())
 
     def solve(self):
+        if self.document.get('uprightFrame'):
+            from .upright_frame_resize import solve_frame
+            result = solve_frame(self.document, self.provider, self.request)
+            if self.inspected and self.request.get('inspectOnly'):
+                self.inspected(result)
+            return result
         measurement = self._measure_baseline()
         if self.request.get("inspectOnly"):
             return measurement.inspection

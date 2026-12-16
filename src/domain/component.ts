@@ -196,6 +196,7 @@ export type ComponentDocument = {
   rules: ComponentRule[];
   geometryDesign?: GeometryDesign | null;
   assemblyPlan?: AssemblyPlan | null;
+  uprightFrame?: import('./uprightFrame').UprightFrame | null;
 };
 
 export function createComponentDocument(): ComponentDocument {

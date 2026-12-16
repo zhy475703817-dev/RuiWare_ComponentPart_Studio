@@ -8,6 +8,7 @@ export function serializeComponent(document: ComponentDocument): string {
     revision: document.revision, name: definition.name,
     ...(document.geometryDesign ? { geometryDesign: document.geometryDesign } : {}),
     ...(document.assemblyPlan ? { assemblyPlan: document.assemblyPlan } : {}),
+    ...(document.uprightFrame ? { uprightFrame: document.uprightFrame } : {}),
     unitSystem: document.unitSystem, coordinateSystem: document.coordinateSystem,
     stages: {
       definition: { ...definition },

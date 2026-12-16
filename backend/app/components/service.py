@@ -219,6 +219,8 @@ def interfaces_compatible(a, b):
 
 def apply_action(document: ComponentDocument, action: TypedAction) -> ComponentDocument:
     action = ComponentAction.validate_python(action)
+    if document.uprightFrame and (action.type.startswith(('member.', 'assemblyPlan.', 'parameter.', 'binding.', 'pattern.', 'brace.')) or action.type == 'model.restore'):
+        raise ComponentError(422, 'FRAME_WORKFLOW_REQUIRED', message='请通过柱片拼装面板调整型号、孔位和尺寸。')
     if document.geometryDesign and (action.type in ("pattern.add", "binding.set") or action.type == "parameter.value" and (
         action.id.startswith("geometryEnvelope") or any(b.parameterId == action.id for b in document.bindings)
         or any(action.id in (p.countParameterId, p.spacingParameterId) for p in document.patterns))):
@@ -761,7 +763,7 @@ def validate_component(document: ComponentDocument, *, code_unique: bool = True)
     return [
         check("definition", "组件名称", bool(document.definition.name.strip()), "请填写组件名称"),
         *([check('selection', '组件选型确认', selection_confirmed(document.model_dump(by_alias=True)),
-                 '请按预设位置选齐零件并确认选型')] if document.assemblyPlan is not None else []),
+                 '请按预设位置选齐零件并确认选型')] if document.assemblyPlan is not None or document.uprightFrame is not None else []),
         check("code.format", "组件编码格式", bool(COMPONENT_CODE_PATTERN.fullmatch(document.definition.code)), "编码须以大写字母开头，仅包含大写字母、数字、下划线或短横线，长度 3–40 位"),
         check("code.unique", "组件编码唯一", code_unique, "该编码已被其他组件草稿使用"),
         check("members", "装配成员", bool(members) and all(member.id.strip() for member in members) and len(member_ids) == len(members), "请加入零部件，成员标识需唯一"),
@@ -826,6 +828,7 @@ def serialize_component(document: ComponentDocument) -> dict:
         "name": document.definition.name,
         **({"geometryDesign": data["geometryDesign"]} if data.get("geometryDesign") else {}),
         **({'assemblyPlan': data['assemblyPlan']} if data.get('assemblyPlan') is not None else {}),
+        **({'uprightFrame': data['uprightFrame']} if data.get('uprightFrame') is not None else {}),
         "stages": {
             "definition": data["definition"], "assembly": {"members": members, "mates": mates, **({"groups": data["assembly"]["groups"]} if data["assembly"].get("groups") else {})}, "ports": ports,
             "interfaceTypes": data.get("interfaceTypes", []),

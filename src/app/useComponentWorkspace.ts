@@ -63,7 +63,7 @@ export function useComponentWorkspace() {
 
   useEffect(() => {
     const workspace = controller.current;
-    if (!workspace || stage === "parameters" || document.geometryDesign || shared.status !== "ready" || syncedGeometry.current === geometryKey) return;
+    if (!workspace || stage === "parameters" || document.geometryDesign || document.uprightFrame || shared.status !== "ready" || syncedGeometry.current === geometryKey) return;
     const abort = new AbortController();
     const initial = workspace.getSnapshot();
     void (async () => {

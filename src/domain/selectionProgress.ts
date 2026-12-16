@@ -2,6 +2,8 @@ import type { ComponentDocument } from "./component.ts";
 import { isValidComponentCode } from "./componentCode.ts";
 
 export function selectionConfirmed(document: ComponentDocument): boolean {
+  if (document.uprightFrame) return document.uprightFrame.step === 'complete'
+    && ['frame-column-left', 'frame-column-right'].every(id => document.assembly.members.some(m => m.id === id));
   const plan = document.assemblyPlan;
   if (!plan) return true;
   const ids = Object.values(plan.positionMemberIds);
