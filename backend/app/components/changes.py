@@ -1,6 +1,8 @@
 """Field differences for collaboration notices; IDs keep list edits stable."""
 
 LABELS = {
+    'assemblyPlan': '组件选型', 'recipeId': '组件模板', 'recipeVersion': '模板版本', 'selections': '位置选型',
+    'positionMemberIds': '位置成员', 'confirmedSelectionHash': '选型确认', 'variantId': '尺寸规格',
     "definition": "组件定义", "name": "名称", "code": "编码", "category": "类型", "description": "说明",
     "projectCode": "项目编码", "owner": "项目负责人", "organization": "所属组织", "searchTags": "检索标签",
     "partConnectionType": "零部件连接形式", "partConnectionCustom": "零部件自定义连接形式",

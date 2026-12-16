@@ -66,6 +66,10 @@ class MCPHTTPTests(unittest.TestCase):
                         "draftId": draft["draftId"], "expectedRevision": 1, "patch": {"name": "AI 已修改"},
                     })
                     self.assertFalse(edited.isError)
+                    self.assertEqual(edited.structuredContent['document']['revision'], 1)
+                    self.assertEqual(edited.structuredContent['proposal']['status'], 'pending')
+                    accepted = await transport.post(base + f"/api/component-drafts/{draft['draftId']}/proposals/{edited.structuredContent['proposal']['id']}/accept", json={'expectedRevision': 1})
+                    self.assertEqual(accepted.status_code, 200, accepted.text)
                     response = await transport.get(base + f"/api/component-drafts/{draft['draftId']}")
                     self.assertEqual(response.json()["document"]["definition"]["name"], "AI 已修改")
                     self.assertEqual(response.json()["changes"][0]["actor"], "agent")
@@ -96,7 +100,9 @@ class MCPHTTPTests(unittest.TestCase):
                         ],
                     })
                     self.assertFalse(batch.isError, batch)
-                    self.assertEqual(batch.structuredContent['document']['revision'], 5)
+                    self.assertEqual(batch.structuredContent['document']['revision'], 4)
+                    accepted = await transport.post(base + f"/api/component-drafts/{draft['draftId']}/proposals/{batch.structuredContent['proposal']['id']}/accept", json={'expectedRevision': 4})
+                    self.assertEqual(accepted.status_code, 200, accepted.text)
                     page = (await transport.get(base + f"/api/component-drafts/{draft['draftId']}?afterRevision=4")).json()
                     self.assertEqual(page['document']['slots'][0]['name'], '安装位')
                     self.assertEqual(page['changes'][0]['actor'], 'agent')

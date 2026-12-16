@@ -11,6 +11,7 @@ import sqlite3
 from uuid import uuid4
 
 from .changes import document_changes
+from .reviews import AgentReviewRepository, agent_proposals
 from .models import ComponentAction, ComponentDocument, Revision, TypedAction
 from .publication_package import build_component_package
 from .service import ComponentError, apply_action, create_component_document, validate_component
@@ -24,7 +25,7 @@ def envelope(draft_id: str, document: ComponentDocument, *, code_unique: bool = 
             "hardwareSelection": audit_hardware_selection(data)}
 
 
-class DraftRepository:
+class DraftRepository(AgentReviewRepository):
     def __init__(self, path: str | Path):
         self.on_change = lambda draft_id: None
         self.path = Path(path)
@@ -60,6 +61,7 @@ class DraftRepository:
                 draft_id TEXT NOT NULL, revision INTEGER NOT NULL, design_hash TEXT NOT NULL,
                 target_hash TEXT NOT NULL, error TEXT NOT NULL, PRIMARY KEY(draft_id, revision, design_hash, target_hash))""")
             self._backfill_missing_codes(connection)
+            self._init_reviews(connection)
 
     def _connect(self):
         connection = sqlite3.connect(self.path, timeout=15)
@@ -71,6 +73,8 @@ class DraftRepository:
             document = create_component_document()
         else:
             document = ComponentDocument.model_validate(document.model_dump(by_alias=True))
+        if document.assemblyPlan is not None:
+            document.assemblyPlan.confirmedSelectionHash = None
         if name is not None:
             data = document.model_dump(by_alias=True)
             data["definition"]["name"] = name
@@ -102,6 +106,19 @@ class DraftRepository:
             document = self._read(connection, draft_id)
             return self._envelope(connection, draft_id, document, after_revision)
 
+    def delete(self, draft_id: str, expected_revision: int) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            document = self._read(connection, draft_id)
+            if document.revision != expected_revision:
+                raise ComponentError(409, "REVISION_CONFLICT")
+            # Publication snapshots and their packaged attachments are independent.
+            for table in ("component_draft_changes", "component_draft_evidence", "component_resize_history",
+                          "component_resize_failures", "component_qualification_configs", "component_qualifications",
+                          "component_agent_proposals", "component_agent_undo"):
+                connection.execute(f"DELETE FROM {table} WHERE draft_id = ?", (draft_id,))
+            connection.execute("DELETE FROM component_drafts WHERE id = ?", (draft_id,))
+
     def list_publications(self) -> dict:
         with closing(self._connect()) as connection:
             rows = connection.execute("SELECT metadata FROM component_publications ORDER BY rowid DESC").fetchall()
@@ -114,9 +131,15 @@ class DraftRepository:
             connection.execute("BEGIN")
             drafts = connection.execute("SELECT id, document FROM component_drafts").fetchall()
             publications = connection.execute("SELECT id, document FROM component_publications").fetchall()
-        return [{"kind": kind, "id": row["id"],
+            proposals = connection.execute("SELECT id, before_state, after_state FROM component_agent_proposals WHERE kind='document' AND status='pending'").fetchall()
+            undos = connection.execute("SELECT draft_id, revision, before_state FROM component_agent_undo WHERE kind='document' AND undone_revision IS NULL").fetchall()
+        sources = [{"kind": kind, "id": row["id"],
                  "document": ComponentDocument.model_validate_json(row["document"]).model_dump(by_alias=True)}
                 for kind, rows in (("local-draft", drafts), ("local-snapshot", publications)) for row in rows]
+        sources.extend({'kind': 'local-snapshot', 'id': f"proposal-{row['id']}-{side}", 'document': json.loads(row[side])}
+                       for row in proposals for side in ('before_state', 'after_state'))
+        sources.extend({'kind': 'local-snapshot', 'id': f"undo-{row['draft_id']}-{row['revision']}", 'document': json.loads(row['before_state'])} for row in undos)
+        return sources
 
     def publication(self, publication_id: str) -> dict:
         with closing(self._connect()) as connection:
@@ -197,7 +220,7 @@ class DraftRepository:
                     SUM(CASE WHEN actor = 'agent' THEN 1 ELSE 0 END) AS agents
                     FROM component_draft_changes WHERE draft_id = ? AND revision > ? AND revision <= ?""",
                     (draft_id, expected_revision, document.revision)).fetchone()
-                reconciled = (actor == "user" and all(item.type not in ("reset", "model.restore") for item in actions) and expected_revision < document.revision
+                reconciled = (actor == "user" and all(item.type not in ("reset", "model.restore", 'assemblyPlan.recipe.set', 'assemblyPlan.selection.set') for item in actions) and expected_revision < document.revision
                               and history["total"] == history["agents"] == document.revision - expected_revision)
                 if not reconciled:
                     raise ComponentError(409, "REVISION_CONFLICT", self._envelope(connection, draft_id, document, expected_revision))
@@ -213,6 +236,9 @@ class DraftRepository:
                     raise ComponentError(409, code, self._envelope(connection, draft_id, document, expected_revision)) from error
                 raise
             if updated.revision != document.revision:
+                if actor == 'agent' and agent_proposals.get():
+                    return self._propose(connection, draft_id, document, updated)
+                before_snapshot = self._review_snapshot(connection, draft_id, document) if actor == 'agent' else None
                 updated = self._store_embedded_evidence(connection, draft_id, updated)
                 self._require_evidence_content(connection, draft_id, updated)
                 now = self._now()
@@ -223,6 +249,8 @@ class DraftRepository:
                 connection.execute("INSERT INTO component_draft_changes VALUES (?, ?, ?, ?, ?)", (
                     draft_id, updated.revision, actor, now, json.dumps(items, ensure_ascii=False),
                 ))
+                if actor == 'agent':
+                    self._record_agent_undo(connection, draft_id, updated.revision, before_snapshot, self._review_snapshot(connection, draft_id, updated))
                 self._remove_detached_evidence(connection, draft_id, document, updated)
                 self.on_change(draft_id)
             result = self._envelope(connection, draft_id, updated, expected_revision)
@@ -239,15 +267,23 @@ class DraftRepository:
             if original.revision != expected_revision:
                 raise ComponentError(409, "REVISION_CONFLICT")
             updated = ComponentDocument.model_validate({**candidate, "revision": expected_revision + 1})
+            if actor == 'agent' and agent_proposals.get():
+                return self._propose(connection, draft_id, original, updated, metadata=history)
+            before_snapshot = self._review_snapshot(connection, draft_id, original) if actor == 'agent' else None
             self._require_evidence_content(connection, draft_id, updated)
             now = self._now()
             connection.execute("UPDATE component_drafts SET name=?, revision=?, document=?, updated_at=? WHERE id=?", (
                 updated.definition.name, updated.revision, updated.model_dump_json(by_alias=True), now, draft_id))
             changes = document_changes(original.model_dump(by_alias=True), updated.model_dump(by_alias=True))
             connection.execute("INSERT INTO component_draft_changes VALUES (?, ?, ?, ?, ?)", (draft_id, updated.revision, actor, now, json.dumps(changes, ensure_ascii=False)))
+            if actor == 'agent':
+                self._record_agent_undo(connection, draft_id, updated.revision, before_snapshot, self._review_snapshot(connection, draft_id, updated))
             if history:
-                connection.execute("INSERT OR REPLACE INTO component_resize_history VALUES (?, ?, ?, ?, ?)",
-                    (draft_id, history["jobId"], history["checksum"], updated.revision, original.model_dump_json(by_alias=True)))
+                if history.get('undoJobId'):
+                    connection.execute('DELETE FROM component_resize_history WHERE draft_id=? AND job_id=?', (draft_id, history['undoJobId']))
+                else:
+                    connection.execute("INSERT OR REPLACE INTO component_resize_history VALUES (?, ?, ?, ?, ?)",
+                        (draft_id, history["jobId"], history["checksum"], updated.revision, original.model_dump_json(by_alias=True)))
             self.on_change(draft_id)
             return self._envelope(connection, draft_id, updated, expected_revision)
 
@@ -290,6 +326,8 @@ class DraftRepository:
             connection.execute("BEGIN IMMEDIATE")
             document = self._read(connection, draft_id)
             if document.revision != expected_revision: raise ComponentError(409, "REVISION_CONFLICT")
+            if agent_proposals.get():
+                return self._propose(connection, draft_id, document, config, kind='config')
             connection.execute("INSERT OR REPLACE INTO component_qualification_configs VALUES (?, ?)", (draft_id, json.dumps(config)))
             connection.execute("DELETE FROM component_qualifications WHERE draft_id=?", (draft_id,))
             self.on_change(draft_id)
@@ -317,6 +355,8 @@ class DraftRepository:
                 changes = document_changes(document.model_dump(by_alias=True), updated.model_dump(by_alias=True))
                 connection.execute("INSERT INTO component_draft_changes VALUES (?, ?, ?, ?, ?)",
                                    (draft_id, updated.revision, "agent", now, json.dumps(changes, ensure_ascii=False)))
+                self._record_agent_undo(connection, draft_id, updated.revision,
+                    self._review_snapshot(connection, draft_id, document), self._review_snapshot(connection, draft_id, updated))
                 previous = connection.execute("SELECT applied_revision, before_document FROM component_resize_history WHERE draft_id=?", (draft_id,)).fetchone()
                 # A background verification must not consume the user's undo of
                 # the immediately preceding resize.
@@ -339,6 +379,8 @@ class DraftRepository:
         if error.get("code") not in ("RESIZE_NO_SOLUTION", "RESIZE_INTERFACE_MISSING", "RESIZE_CONTACT_LOST"): return
         with closing(self._connect()) as connection, connection:
             connection.execute("DELETE FROM component_resize_failures WHERE draft_id=? AND revision<>?", (draft_id, revision))
+            if not connection.execute("SELECT 1 FROM component_drafts WHERE id=?", (draft_id,)).fetchone():
+                return
             connection.execute("INSERT OR REPLACE INTO component_resize_failures VALUES (?, ?, ?, ?, ?)",
                                (draft_id, revision, design_hash, digest(dimensions), json.dumps(error, ensure_ascii=False)))
             connection.execute("DELETE FROM component_resize_failures WHERE rowid IN (SELECT rowid FROM component_resize_failures WHERE draft_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 32)", (draft_id,))
@@ -466,13 +508,12 @@ class DraftRepository:
             if item.id not in referenced:
                 connection.execute("DELETE FROM component_draft_evidence WHERE draft_id = ? AND id = ?", (draft_id, item.id))
 
-    @staticmethod
-    def _envelope(connection, draft_id, document, after_revision):
+    def _envelope(self, connection, draft_id, document, after_revision):
         rows = connection.execute("""SELECT * FROM component_draft_changes
             WHERE draft_id = ? AND revision > ? AND revision <= ? ORDER BY revision DESC LIMIT 51""",
             (draft_id, after_revision, document.revision)).fetchall()
         code_unique = DraftRepository._code_is_unique(connection, document.definition.code, draft_id)
-        return {**envelope(draft_id, document, code_unique=code_unique), "changesTruncated": len(rows) > 50, "changes": [
+        return {**envelope(draft_id, document, code_unique=code_unique), **self._review_state(connection, draft_id), "changesTruncated": len(rows) > 50, "changes": [
             {"actor": row["actor"], "fromRevision": row["revision"] - 1, "revision": row["revision"],
              "createdAt": row["created_at"], "items": json.loads(row["items"])} for row in reversed(rows[:50])
         ]}

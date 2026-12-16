@@ -43,7 +43,7 @@ class ReferenceRegistryTests(LibraryCleanupFixture, unittest.TestCase):
             client.app.state.reference_registry.sync()
             self.assertEqual(len(self.storage.writes), written, 'unchanged polling must not upload again')
 
-    def test_mcp_member_edits_use_same_registration_and_release_removed_reference(self):
+    def test_mcp_member_removal_protects_proposal_and_undo_references(self):
         old = self.seed('old')
         self.seed('new', version=2)
         app = create_app(self.settings, dist_dir=None)
@@ -56,6 +56,18 @@ class ReferenceRegistryTests(LibraryCleanupFixture, unittest.TestCase):
                         'expectedRevision': draft['document']['revision'], 'memberId': 'old'}}})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertFalse(response.json()['result'].get('isError', False), response.text)
+            self.sync(client)
+            self.assertTrue(any(source['references'] for doc in self.registry_documents() for source in doc['sources']))
+            proposal = response.json()['result']['structuredContent']['proposal']
+            accepted = client.post(f"/api/component-drafts/{draft['draftId']}/proposals/{proposal['id']}/accept",
+                                  json={'expectedRevision': draft['document']['revision']})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.sync(client)
+            sources = [source for doc in self.registry_documents() for source in doc['sources']]
+            self.assertTrue(any(source['references'] and source['kind'] == 'shared-snapshot' for source in sources))
+            self.assertFalse(any(source['references'] and source['kind'] == 'shared-draft' for source in sources))
+            deleted = client.delete(f"/api/component-drafts/{draft['draftId']}?expectedRevision={accepted.json()['document']['revision']}")
+            self.assertEqual(deleted.status_code, 204, deleted.text)
             self.sync(client)
             self.assertFalse(any(source['references'] for doc in self.registry_documents() for source in doc['sources']))
 

@@ -2,11 +2,14 @@ import { createComponentDocument, getInterface, hasInterface, samePartInterface 
 import { inferEnvelopeDimensions } from "./parameterMetrics.ts";
 import { assessInterfaceCompatibility } from "./interfaceCompatibility.ts";
 import { defaultConnectableTypeIds, PRESET_INTERFACE_TYPES } from "./interfaceTypes.ts";
+import { selectionConfirmed } from "./selectionProgress.ts";
 import type { ComponentDefinition, ComponentDocument, ComponentMember, ComponentPattern, ComponentPort, ComponentSlot, InterfaceSource, Mate, ParameterBinding } from "./component.ts";
 
 const PRESET_CONNECTION_TYPE_IDS = new Set<string>(PRESET_INTERFACE_TYPES.map(item => item.id));
 
 export type ComponentAction =
+  | { type: "assemblyPlan.recipe.set"; recipeId: "upright-frame" | "beam"; recipeVersion: 1 }
+  | { type: "assemblyPlan.selection.set"; positionId: string; selection: import("./component.ts").PositionSelection | null }
   | { type: "model.restore"; model: Pick<ComponentDocument, "assembly" | "ports" | "bindings" | "patterns" | "slots" | "braceGenerationRules"> &
       Partial<Pick<ComponentDocument, "parameters" | "interfaceTypes">> }
   | { type: "reset" }
@@ -40,14 +43,45 @@ export function componentReducer(document: ComponentDocument, action: ComponentA
   if (document.geometryDesign && (action.type === "pattern.add" || action.type === "binding.set" || action.type === "parameter.value" && (
     action.id.startsWith("geometryEnvelope") || document.bindings.some(b => b.parameterId === action.id)
     || document.patterns.some(p => p.countParameterId === action.id || p.spacingParameterId === action.id)))) return document;
-  const next = (patch: Partial<ComponentDocument>): ComponentDocument => ({ ...document, ...patch, ...(document.geometryDesign && !["definition.patch", "rule.expression", "rule.add", "rule.remove", "interface.hardware.set"].includes(action.type) ? { geometryDesign: { ...document.geometryDesign, verified: false } } : {}), revision: document.revision + 1 });
+  const next = (patch: Partial<ComponentDocument>): ComponentDocument => {
+    const result = { ...document, ...patch, ...(document.geometryDesign && !["definition.patch", "rule.expression", "rule.add", "rule.remove", "interface.hardware.set"].includes(action.type) ? { geometryDesign: { ...document.geometryDesign, verified: false } } : {}), revision: document.revision + 1 };
+    if (result.assemblyPlan) {
+      const choicesChanged = ["member.patch", "model.restore"].includes(action.type) && result.assembly.members.some(member => {
+        if (!Object.values(result.assemblyPlan!.positionMemberIds).includes(member.id)) return false;
+        const previous = document.assembly.members.find(m => m.id === member.id)?.parameterValues;
+        return !previous || Object.keys(previous).length !== Object.keys(member.parameterValues).length
+          || Object.entries(previous).some(([key, value]) => member.parameterValues[key] !== value);
+      });
+      if (!selectionConfirmed(result) || choicesChanged) result.assemblyPlan = { ...result.assemblyPlan, confirmedSelectionHash: null };
+    }
+    return result;
+  };
   switch (action.type) {
-    case "model.restore": return next({ ...structuredClone(action.model), braceGenerationRules: structuredClone(action.model.braceGenerationRules ?? document.braceGenerationRules ?? []) });
-    case "reset": return createComponentDocument();
+    case "assemblyPlan.recipe.set": {
+      if (document.assemblyPlan?.recipeId === action.recipeId || document.assembly.members.length) return document;
+      return next({ assemblyPlan: { recipeId: action.recipeId, recipeVersion: 1, selections: {}, positionMemberIds: {}, confirmedSelectionHash: null },
+        definition: { ...document.definition, category: action.recipeId === "beam" ? "横梁组件" : "立柱组件",
+          ...(["横梁组件", "立柱组件"].includes(document.definition.name) ? { name: action.recipeId === "beam" ? "横梁组件" : "立柱组件" } : {}) } });
+    }
+    case "assemblyPlan.selection.set": {
+      const plan = document.assemblyPlan;
+      if (!plan?.recipeId || JSON.stringify(plan.selections[action.positionId] ?? null) === JSON.stringify(action.selection)) return document;
+      const selections = { ...plan.selections };
+      if (action.selection) selections[action.positionId] = structuredClone(action.selection);
+      else delete selections[action.positionId];
+      return next({ assemblyPlan: { ...plan, selections, confirmedSelectionHash: null } });
+    }
+    case "model.restore":
+      if (document.assemblyPlan && action.model.assembly.members.some(member => !document.assembly.members.some(m => m.id === member.id))) return document;
+      return next({ ...structuredClone(action.model), braceGenerationRules: structuredClone(action.model.braceGenerationRules ?? document.braceGenerationRules ?? []) });
+    case "reset": return { ...createComponentDocument(), ...(document.assemblyPlan ? { assemblyPlan: {
+      ...document.assemblyPlan, selections: {}, positionMemberIds: {}, confirmedSelectionHash: null,
+    } } : {}) };
     case "definition.patch":
       if (Object.entries(action.patch).every(([key, value]) => document.definition[key as keyof ComponentDefinition] === value)) return document;
       return next({ definition: { ...document.definition, ...action.patch } });
     case "member.add":
+      if (document.assemblyPlan) return document;
       if (document.assembly.members.some(member => member.id === action.member.id)) return document;
       if (document.geometryDesign) return next({ assembly: { ...document.assembly, members: [...document.assembly.members, structuredClone(action.member)] }, geometryDesign: { ...document.geometryDesign, verified: false } });
       {

@@ -13,7 +13,7 @@ from starlette.routing import Route
 from .config import PROJECT_ROOT, Settings, load_settings
 from .components.repository import DraftRepository
 from .components.publications import ComponentPublications
-from .components.router import router as draft_router, publication_router
+from .components.router import router as draft_router, publication_router, selection_router
 from .components.service import ComponentError
 from .components.resize_jobs import ResizeJobs, router as resize_router
 from .components.qualification import QualificationJobs, router as qualification_router
@@ -97,6 +97,9 @@ def create_app(
     app.include_router(preview_router)
     app.include_router(reconstruction_router)
     app.include_router(draft_router)
+    app.include_router(selection_router)
+    from .components.upright_frame_service import router as upright_frame_router
+    app.include_router(upright_frame_router)
     app.include_router(resize_router)
     app.include_router(qualification_router)
     app.include_router(publication_router)

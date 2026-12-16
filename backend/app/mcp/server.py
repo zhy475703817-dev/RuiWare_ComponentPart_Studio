@@ -12,6 +12,7 @@ from mcp.types import CallToolResult, TextContent
 from starlette.responses import JSONResponse
 
 from ..components.service import ComponentError
+from ..components.reviews import agent_proposals
 from ..library import LibraryError
 from .authoring import AUTHORING_INSTRUCTIONS
 from .authoring import authoring_report
@@ -65,7 +66,10 @@ def create_mcp(owner: FastAPI, public_base_url: str) -> FastMCP:
     instructions = (
         "查询已发布零部件和组件；创建和编辑与网页共享的组件草稿。修改已有草稿使用 expectedRevision。"
         "网页手动编辑优先；Agent 写入使用精确修订检查。冲突后重新读取并核对，不得自动换用最新修订覆盖用户输入。"
-        "Agent 修改在网页同步并展示前后差异。支持完整草稿动作、固定版本成员加入、真实CAD贴地和接口对齐、"
+        "Agent 对已有草稿的修改保存为待审建议，document仍为当前已保存版本；proposal.items提供差异。"
+        "必须等待用户在GUI接受或拒绝，不能自行审批或按假定的新修订继续。可用原子批量动作提交一组关联修改。"
+        "component_get_draft返回proposals和可独立撤销的agentHistory。新建草稿初始化和自动制作验收沿用原行为。"
+        "支持完整草稿动作、固定版本成员加入、真实CAD贴地和接口对齐、"
         "几何试算/应用/撤销、正式发布及发布库维护。试算不修改草稿，应用需明确确认预览。"
         "发布、清理、恢复会修改共享存储；发布库同步包含自动旧包备份清理，调用前核对用户意图。\n"
         + AUTHORING_INSTRUCTIONS
@@ -84,9 +88,14 @@ def create_mcp(owner: FastAPI, public_base_url: str) -> FastMCP:
     from .edit_tools import register as register_edits
     from .maintenance_tools import register as register_maintenance
     from .assembly_tools import register as register_assembly
+    from .selection_tools import register as register_selection
 
     async def invoke_with_authoring(function, *args, **kwargs):
-        result = await invoke(function, *args, **kwargs)
+        token = agent_proposals.set(True)
+        try:
+            result = await invoke(function, *args, **kwargs)
+        finally:
+            agent_proposals.reset(token)
         body = result.structuredContent
         if not result.isError and isinstance(body, dict) and "draftId" in body and "document" in body:
             def annotate():
@@ -108,4 +117,5 @@ def create_mcp(owner: FastAPI, public_base_url: str) -> FastMCP:
     register_edits(mcp, owner, invoke_with_authoring)
     register_maintenance(mcp, owner, invoke_with_authoring)
     register_assembly(mcp, owner, invoke_with_authoring)
+    register_selection(mcp, owner, invoke_with_authoring)
     return mcp

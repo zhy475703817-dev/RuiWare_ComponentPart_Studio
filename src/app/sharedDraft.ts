@@ -9,28 +9,35 @@ import type { ValidationCheck } from "../domain/validation.ts";
 
 export type DraftChange = {
   actor: "agent" | "user"; fromRevision: number; revision: number; createdAt: string;
+  canUndo?: boolean; undoneRevision?: number | null;
   items: { path: string[]; label: string; kind: "added" | "removed" | "updated"; before: unknown; after: unknown }[];
 };
+export type AgentProposal = { id: string; kind: "document" | "config"; baseRevision: number;
+  status: "pending" | "accepted" | "rejected"; createdAt: string; resolvedRevision: number | null; items: DraftChange["items"] };
 export type DraftEnvelope = { draftId: string; document: ComponentDocument; checks: ValidationCheck[];
-  changes?: DraftChange[]; changesTruncated?: boolean; reconciled?: boolean };
+  changes?: DraftChange[]; changesTruncated?: boolean; reconciled?: boolean; proposals?: AgentProposal[]; agentHistory?: DraftChange[] };
 export type DraftSummary = { draftId: string; name: string; code: string; revision: number; updatedAt: string };
 export type DraftApi = {
   list: () => Promise<{ items: DraftSummary[] }>;
   create: () => Promise<DraftEnvelope>;
+  remove: (id: string, revision: number) => Promise<void>;
   get: (id: string, afterRevision?: number) => Promise<DraftEnvelope>;
   apply: (id: string, revision: number, action: ComponentAction) => Promise<DraftEnvelope>;
   applyBatch: (id: string, revision: number, actions: ComponentAction[]) => Promise<DraftEnvelope>;
   export: (id: string) => Promise<unknown>;
+  reviewProposal: (id: string, proposalId: string, revision: number, decision: "accept" | "reject") => Promise<DraftEnvelope>;
+  undoAgentChange: (id: string, changeRevision: number, revision: number) => Promise<DraftEnvelope>;
 };
 export type SharedDraftState = {
   draftId: string | null; document: ComponentDocument; checks: ValidationCheck[]; items: DraftSummary[];
-  status: "loading" | "ready" | "saving" | "error" | "conflict"; dirty: boolean; error: string | null; notice: string;
+  status: "loading" | "empty" | "ready" | "saving" | "error" | "conflict"; dirty: boolean; error: string | null; notice: string;
   agentChanges: DraftChange[]; changesTruncated: boolean; userPriority: boolean;
+  proposals: AgentProposal[]; reviewBusy: boolean; reviewError: string | null;
 };
 
 export function initialSharedState(): SharedDraftState {
   return { draftId: null, document: createComponentDocument(), checks: [], items: [], status: "loading", dirty: false, error: null, notice: "",
-    agentChanges: [], changesTruncated: false, userPriority: false };
+    agentChanges: [], changesTruncated: false, userPriority: false, proposals: [], reviewBusy: false, reviewError: null };
 }
 
 const errorCode = (error: unknown): string => (error as { code?: string })?.code || "";
@@ -58,6 +65,8 @@ const errorMessage = (error: unknown): string => errorCode(error) === "REVISION_
 // front of the queue; transport failures and revision conflicts still keep
 // the pending input for an explicit retry/reload.
 const rejectedEditCodes = new Set([
+  'FRAME_WORKFLOW_REQUIRED',
+  "UNKNOWN_COMPONENT_RECIPE", "COMPONENT_RECIPE_REQUIRED", "SELECTION_POSITION_INVALID", "SELECTION_POSITION_REQUIRED", "RECIPE_CHANGE_REQUIRES_NEW_DRAFT",
   "GEOMETRY_RESIZE_REQUIRED",
   "INCOMPATIBLE_INTERFACE", "INTERFACE_REQUIRES_REVIEW", "ENDPOINT_ALREADY_CONSUMED", "DUPLICATE_CONNECTION", "INVALID_REFERENCE",
   "DUPLICATE_ID", "DUPLICATE_PORT", "INTERFACE_SNAPSHOT_MISMATCH",
@@ -72,7 +81,7 @@ const legacyDimensionSpecs = [
 ] as const;
 
 function normalizeDraftDocument(document: ComponentDocument): ComponentDocument {
-  if (document.geometryDesign) return document;
+  if (document.geometryDesign || document.uprightFrame) return document;
   const interfaceTypes = Array.isArray(document.interfaceTypes) ? document.interfaceTypes : [];
   const members = Array.isArray(document.assembly?.members) ? document.assembly.members : [];
   const patterns = Array.isArray(document.patterns) ? document.patterns : [];
@@ -203,6 +212,9 @@ export class SharedDraftController {
   private disposed = false;
   private polling = false;
   private preferredId: string | null = null;
+  private reviewInFlight = false;
+  private reviewRequested = false;
+  private dismissedRevision = 0;
 
   constructor(api: DraftApi) { this.api = api; }
   getSnapshot = (): SharedDraftState => this.state;
@@ -229,7 +241,12 @@ export class SharedDraftController {
       ...this.pending,
     ];
     if (this.confirmed?.draftId === draft.draftId) this.recordChanges(draft);
-    else this.publish({ agentChanges: [], changesTruncated: false, userPriority: false });
+    else {
+      this.dismissedRevision = 0;
+      this.publish({ agentChanges: (draft.agentHistory || []).filter(change => change.revision > this.dismissedRevision),
+        changesTruncated: false, userPriority: false, reviewError: null });
+    }
+    this.publish({ proposals: draft.proposals || [] });
     this.confirmed = draft;
     try {
       this.pending.reduce(projectEdit, draft.document);
@@ -244,16 +261,54 @@ export class SharedDraftController {
   private recordChanges(draft: DraftEnvelope) {
     const after = this.confirmed?.document.revision ?? draft.document.revision;
     const changes = (draft.changes || []).filter(change => change.actor === "agent" && change.revision > after);
-    const combined = [...new Map([...this.state.agentChanges, ...changes].map(change => [change.revision, change])).values()];
+    const combined = draft.agentHistory
+      ? draft.agentHistory.filter(change => change.revision > this.dismissedRevision)
+      : [...new Map([...this.state.agentChanges, ...changes].map(change => [change.revision, change])).values()];
     this.publish({ agentChanges: combined.slice(-50),
       changesTruncated: this.state.changesTruncated || !!draft.changesTruncated || combined.length > 50,
       userPriority: this.state.userPriority || !!draft.reconciled });
   }
-  dismissAgentChanges() { this.publish({ agentChanges: [], changesTruncated: false, userPriority: false }); }
+  dismissAgentChanges() {
+    this.dismissedRevision = this.confirmed?.document.revision ?? 0;
+    this.publish({ agentChanges: [], changesTruncated: false, userPriority: false });
+  }
+  async reviewProposal(id: string, decision: "accept" | "reject") {
+    return this.review((draft) => this.api.reviewProposal(draft.draftId, id, draft.document.revision, decision));
+  }
+  async undoAgentChange(revision: number) {
+    return this.review((draft) => this.api.undoAgentChange(draft.draftId, revision, draft.document.revision));
+  }
+  private async review(action: (draft: DraftEnvelope) => Promise<DraftEnvelope>) {
+    if (this.reviewRequested || this.disposed) return;
+    this.reviewRequested = true;
+    this.editGeneration++;
+    const generation = this.generation;
+    try {
+      await this.flush();
+      if (this.disposed || generation !== this.generation || !this.confirmed) return;
+      this.reviewInFlight = true;
+      this.publish({ reviewBusy: true, reviewError: null });
+      const result = await action(this.confirmed);
+      if (!this.disposed && generation === this.generation) this.accept(result);
+    } catch (error) {
+      if (this.disposed || generation !== this.generation) return;
+      const detail = (error as { details?: { label?: string }[] })?.details?.map(item => item.label).filter(Boolean).join('、');
+      const message = errorCode(error) === 'AGENT_REVIEW_CONFLICT'
+        ? `相关字段或引用已有后续修改，操作未执行。${detail ? `请核对：${detail}` : '请核对相关对象。'}`
+        : errorCode(error) === 'REVISION_CONFLICT' ? '草稿已变化，操作未执行。请等待同步后核对并重试。'
+        : '无法确认操作结果，请检查连接；同步后可安全重试。';
+      this.publish({ reviewError: message });
+    } finally {
+      this.reviewInFlight = false;
+      this.reviewRequested = false;
+      this.publish({ reviewBusy: false });
+      this.beginSave();
+    }
+  }
   private reconcileItems(items: DraftSummary[]): DraftSummary[] {
     const draft = this.confirmed;
     return items.map(item => draft && item.draftId === draft.draftId && item.revision <= draft.document.revision
-      ? { ...item, name: draft.document.definition.name, revision: draft.document.revision } : item);
+      ? { ...item, name: draft.document.definition.name, code: draft.document.definition.code, revision: draft.document.revision } : item);
   }
   private project(patch: Partial<SharedDraftState> = {}) {
     if (!this.confirmed) return;
@@ -271,21 +326,25 @@ export class SharedDraftController {
       const { items } = await this.api.list();
       if (this.disposed || generation !== this.generation) return;
       this.publish({ items });
-      const id = this.preferredId || items[0]?.draftId;
-      let draft: DraftEnvelope;
-      let notice = "";
-      try { draft = id ? await this.api.get(id) : await this.api.create(); }
-      catch (error) {
-        if (errorCode(error) !== "DRAFT_NOT_FOUND") throw error;
-        const fallback = items.find(item => item.draftId !== id);
-        draft = fallback ? await this.api.get(fallback.draftId) : await this.api.create();
-        notice = "原草稿已不存在，已打开可用草稿。";
+      const ids = new Set<string>();
+      if (this.preferredId && items.some(item => item.draftId === this.preferredId)) ids.add(this.preferredId);
+      for (const item of items) ids.add(item.draftId);
+      for (const id of ids) {
+        let draft: DraftEnvelope;
+        try { draft = await this.api.get(id); }
+        catch (error) {
+          if (this.disposed || generation !== this.generation) return;
+          if (errorCode(error) === "DRAFT_NOT_FOUND") continue;
+          throw error;
+        }
+        if (this.disposed || generation !== this.generation) return;
+        this.accept(draft);
+        this.beginSave();
+        if (this.preferredId && id !== this.preferredId) this.publish({ notice: "原草稿已不存在，已打开可用草稿。" });
+        return;
       }
-      if (this.disposed || generation !== this.generation) return;
-      this.accept(draft);
-      this.beginSave();
-      this.publish({ notice });
-      await this.refreshList();
+      this.confirmed = null;
+      this.publish({ ...initialSharedState(), status: "empty" });
     } catch (error) {
       if (generation === this.generation) this.publish({ status: "error", error: errorMessage(error) });
     }
@@ -329,7 +388,7 @@ export class SharedDraftController {
     } });
   }
   private beginSave() {
-    if (this.saving || !this.pending.length || this.disposed) return;
+    if (this.saving || this.reviewInFlight || !this.pending.length || this.disposed) return;
     this.saving = this.save().finally(() => {
       this.saving = null;
       if (this.state.status === "saving") this.beginSave();
@@ -371,12 +430,14 @@ export class SharedDraftController {
     }
   }
   async flush() {
+    if (this.reviewInFlight) throw new Error('正在处理 Agent 建议，请稍后再试');
     while (this.saving) await this.saving;
     if (this.pending.length || !this.confirmed || ["error", "conflict"].includes(this.state.status)) throw new Error(this.state.error || "草稿尚未就绪");
   }
   async retry() {
     if (this.state.status === "conflict") throw new Error(this.state.error || "草稿修订冲突");
     if (!this.confirmed) return this.start();
+    if (!this.pending.length) return this.reload();
     this.publish({ status: "saving", error: null });
     this.beginSave();
     await this.flush();
@@ -393,12 +454,48 @@ export class SharedDraftController {
       this.rejectPending(new Error("已放弃未保存的操作"));
       this.pending = [];
       this.accept(draft);
-    } catch (error) { this.publish({ status: "error", error: errorMessage(error) }); }
+    } catch (error) {
+      if (this.disposed || generation !== this.generation) return;
+      if (errorCode(error) === "DRAFT_NOT_FOUND") {
+        this.rejectPending(new Error("已放弃未保存的操作"));
+        this.pending = [];
+        return this.showRemainingDrafts();
+      }
+      this.publish({ status: "error", error: errorMessage(error) });
+    }
+  }
+  private async showRemainingDrafts() {
+    this.confirmed = null;
+    this.preferredId = null;
+    this.publish(initialSharedState());
+    await this.start();
+  }
+  async deleteCurrent(id: string, revision: number): Promise<boolean> {
+    if (this.disposed || this.reviewRequested || this.state.status !== "ready" || this.pending.length ||
+        this.confirmed?.draftId !== id || this.confirmed.document.revision !== revision) return false;
+    const generation = ++this.generation;
+    this.publish({ status: "loading", error: null, notice: "" });
+    try {
+      await this.api.remove(id, revision);
+    } catch (error) {
+      if (this.disposed || generation !== this.generation) return false;
+      if (errorCode(error) === "REVISION_CONFLICT") {
+        this.publish({ status: "conflict", error: "草稿已被修改，未删除。请重新读取并核对后再删除。" });
+        return false;
+      }
+      if (errorCode(error) !== "DRAFT_NOT_FOUND") {
+        this.publish({ status: "error", error: "无法确认删除结果，请检查连接并重新读取草稿。" });
+        return false;
+      }
+    }
+    if (this.disposed || generation !== this.generation) return false;
+    await this.showRemainingDrafts();
+    return true;
   }
   async select(id: string) { await this.change(() => this.api.get(id)); }
   async create() { await this.change(() => this.api.create()); }
   private async change(load: () => Promise<DraftEnvelope>) {
-    await this.flush();
+    if (this.state.status !== "empty") await this.flush();
     const generation = ++this.generation;
     this.publish({ status: "loading", error: null });
     try {
@@ -411,11 +508,16 @@ export class SharedDraftController {
     }
   }
   private async refreshList() {
-    try { const { items } = await this.api.list(); this.publish({ items: this.reconcileItems(items) }); }
-    catch { this.publish({ notice: "草稿列表刷新失败，稍后自动重试。" }); }
+    const generation = this.generation;
+    try {
+      const { items } = await this.api.list();
+      if (generation === this.generation) this.publish({ items: this.reconcileItems(items) });
+    } catch {
+      if (generation === this.generation) this.publish({ notice: "草稿列表刷新失败，稍后自动重试。" });
+    }
   }
   async poll() {
-    if (this.disposed || this.polling) return;
+    if (this.disposed || this.polling || this.reviewRequested || this.state.status === "loading") return;
     this.polling = true;
     const generation = this.generation;
     const editGeneration = this.editGeneration;
@@ -423,10 +525,15 @@ export class SharedDraftController {
       if (this.confirmed && !this.pending.length && this.state.status === "ready") {
         const draft = await this.api.get(this.confirmed.draftId, this.confirmed.document.revision);
         if (!this.disposed && generation === this.generation && editGeneration === this.editGeneration
-            && !this.pending.length && this.state.status === "ready" && draft.document.revision >= this.confirmed.document.revision) this.accept(draft);
+            && !this.reviewRequested && !this.pending.length && this.state.status === "ready" && draft.document.revision >= this.confirmed.document.revision) this.accept(draft);
       }
-      if (!this.disposed) await this.refreshList();
-    } catch { this.publish({ notice: "暂时无法同步最新草稿，请检查连接；本页输入不会被覆盖。" }); }
+      if (!this.disposed && generation === this.generation) await this.refreshList();
+    } catch (error) {
+      if (this.disposed || generation !== this.generation) return;
+      if (errorCode(error) === "DRAFT_NOT_FOUND" && editGeneration === this.editGeneration && !this.pending.length && this.state.status === "ready") {
+        await this.showRemainingDrafts();
+      } else this.publish({ notice: "暂时无法同步最新草稿，请检查连接；本页输入不会被覆盖。" });
+    }
     finally { this.polling = false; }
   }
   async export() {
@@ -435,20 +542,25 @@ export class SharedDraftController {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
   const response = await fetch(`/api/component-drafts${path}`, {
-    method: body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(20000),
+    method, cache: "no-store", signal: AbortSignal.timeout(20000),
     headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error("草稿请求失败"), { status: response.status, code: data?.error?.code || "INVALID_REQUEST", current: data?.error?.current });
+  const data = response.status === 204 ? undefined : await response.json();
+  if (!response.ok) throw Object.assign(new Error("草稿请求失败"), { status: response.status, code: data?.error?.code || "INVALID_REQUEST", current: data?.error?.current, details: data?.error?.details });
   return data as T;
 }
 export const httpDraftApi: DraftApi = {
-  list: () => request(""), create: () => request("", {}),
+  list: () => request(""), create: () => request("", { document: { ...createComponentDocument(), assemblyPlan: {
+    recipeId: null, recipeVersion: 1, selections: {}, positionMemberIds: {}, confirmedSelectionHash: null,
+  } } }),
   get: (id, afterRevision) => request(`/${encodeURIComponent(id)}${afterRevision === undefined ? "" : `?afterRevision=${afterRevision}`}`),
+  remove: (id, revision) => request(`/${encodeURIComponent(id)}?expectedRevision=${revision}`, undefined, "DELETE"),
   apply: (id, expectedRevision, action) => request(`/${encodeURIComponent(id)}/actions`, { expectedRevision, action }),
   applyBatch: (id, expectedRevision, actions) => request(`/${encodeURIComponent(id)}/actions/batch`, { expectedRevision, actions }),
   export: id => request(`/${encodeURIComponent(id)}/export`),
+  reviewProposal: (id, proposalId, expectedRevision, decision) => request(`/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/${decision}`, { expectedRevision }),
+  undoAgentChange: (id, revision, expectedRevision) => request(`/${encodeURIComponent(id)}/agent-changes/${revision}/undo`, { expectedRevision }),
 };

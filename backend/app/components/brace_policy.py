@@ -32,6 +32,8 @@ def built_in_brace_issues(document):
     Disabled rules still count: the switch is a usage preference, not permission
     to omit the capability. Never infer ownership of legacy rods from names.
     """
+    if document.get('uprightFrame'):
+        return [] if document['uprightFrame']['step'] == 'complete' else [{'code': 'FRAME_INCOMPLETE', 'message': '请完成柱片三段排布和接口确认。'}]
     groups = column_frame_members(document)
     if groups is None:
         return []

@@ -277,7 +277,12 @@ class ResizeApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.text)
             result = response.json()['result']
             self.assertFalse(result.get('isError'), result)
-            return result['structuredContent']
+            body = result['structuredContent']
+            self.assertEqual(body['document']['revision'], request['expectedRevision'])
+            self.assertEqual(body['proposal']['status'], 'pending')
+            accepted = self.client.post(self.base+f"/proposals/{body['proposal']['id']}/accept", json={'expectedRevision': request['expectedRevision']})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            return accepted.json()
 
         job = self.wait(self.start())
         applied = call('component_resize_apply', self.body(job))

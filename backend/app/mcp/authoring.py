@@ -23,6 +23,8 @@ AUTHORING_INSTRUCTIONS = (
     + "\n多条撑杆规则可共用立柱，但每根撑杆原型只能由一条规则使用；需要同规格撑杆时新增独立成员实例，继续引用原发布模板。不得用生成实例作为原型、让同一成员兼任立柱和撑杆、或在同一对真实孔位重复生成撑杆。孔列模式必须含一个{index}或{index:03d}编号占位符；横撑和斜撑的孔距均需引用正数mm参数。"
     + "\n斜撑起点上移后，可用高度须扣除真实起点偏移，不能沿用横撑分格数；不同孔列依据真实CAD坐标确定偏移，逐个核对交替斜撑的实际两端孔位及顶部余量。分步恢复仅使用所有撑杆规则共同允许的中间高度，最终目标和使用范围保持用户指定值；相邻合法高度之间没有中间分格时，不得强行试算非法高度或改写目标。"
     + "\n几何联动中的柱片调整窗口提供自动补齐选择与高度增减。规则enabled默认true；用户明确关闭后使用普通几何联动，保留现有撑杆数量和规则配置。resize请求autoFillBraces可在预览中切换全部根规则，应用后保存选择；不得为绕过失败而自行关闭自动补齐。"
+    + "\n新建固定组成组件先调用component_get_recipes，使用assemblyPlan.recipe.set选择模板，按预设位置用assemblyPlan.selection.set保存选型；"
+    "component_get_selection_parts与component_get_selection_options读取候选及真实规格，全部选齐后component_confirm_selection。一个零件模板可复用到多个位置，确认后才继续连接、尺寸及验收。旧草稿可保留原流程。"
     + "\n调用component_get_authoring_requirements可重新读取完整要求。创建、读取、编辑和验证草稿返回authoring制作检查。"
     "选型优先使用component_get_template_authoring_info读取公开参数范围及当前展开接口，无需包内STL；"
     "默认草稿尺寸只是示例，须按用户要求与真实来源配置参数、范围和绑定。"

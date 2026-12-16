@@ -14,6 +14,7 @@ from .resize_jobs import load_geometry
 from .resize_solver import ResizeSolver, ResizeFailure
 from .service import ComponentError, validate_component
 from .brace_policy import column_frame_members
+from .component_recipes import selection_confirmed
 
 
 class QualificationJobs:
@@ -25,12 +26,30 @@ class QualificationJobs:
 
     def notify(self, draft_id):
         if not self.closed:
-            self.loop.call_soon_threadsafe(self.queue, draft_id, False, self.debounce)
+            self.loop.call_soon_threadsafe(self._queue_changed, draft_id)
+
+    def _queue_changed(self, draft_id):
+        try:
+            self.queue(draft_id, False, self.debounce)
+        except ComponentError as error:
+            if error.code != "DRAFT_NOT_FOUND":
+                raise
+
+    def discard_draft(self, draft_id):
+        job = self.jobs.pop(draft_id, None)
+        if job:
+            job["cancelled"] = True
 
     def queue(self, draft_id, retry=False, delay=0, *, expected_revision=None):
         document = self.repository.get(draft_id)["document"]
         if expected_revision is not None and document["revision"] != expected_revision:
             raise ComponentError(409, "REVISION_CONFLICT")
+        if not selection_confirmed(document):
+            active = self.jobs.get(draft_id)
+            if active:
+                active['cancelled'] = True
+            return {**self.repository.qualification(draft_id), 'status': 'needs_input', 'deliveryReady': False,
+                    'message': '请先选齐所有预设位置的零件并确认选型。'}
         saved = self.repository.qualification(draft_id)
         active = self.jobs.get(draft_id)
         key = (document["revision"], digest(document), digest(saved["config"]))
@@ -56,6 +75,9 @@ class QualificationJobs:
                 "deliveryReady": job["report"]["status"] == "passed" and selection["deliveryReady"]}
 
     def status(self, draft_id):
+        if not selection_confirmed(self.repository.get(draft_id)['document']):
+            return {**self.repository.qualification(draft_id), 'status': 'needs_input', 'deliveryReady': False,
+                    'message': '请先完成组件选型。'}
         saved = self.repository.qualification(draft_id)
         job = self.jobs.get(draft_id)
         if job and not job["cancelled"] and saved.get("jobId") == job["report"]["jobId"]:
@@ -131,6 +153,39 @@ class QualificationJobs:
         elif inspect:
             self.app.state.resize_jobs.remember_inspection(document, result)
         return result
+
+    async def qualify_frame(self, job, provider):
+        """Sample the declared frame dimensions, which differ from a rod's bounding box."""
+        from .upright_frame_resize import solve_frame
+        report = job['report']
+        if job['config']['minimumDimensions'] is not None or job['config']['targets']:
+            raise ResizeFailure('柱片验收使用拼装面板中的宽高范围，请清除通用包围盒尺寸配置。', 'RESIZE_NEEDS_CHOICE')
+        nominal = await self.geometry_work(job, lambda: solve_frame(job['document'], provider, {}))
+        document = nominal['document']
+        summary = document['geometryDesign']['verification']['frameSummary']
+        heights = summary['heights']
+        cases = [{'label': '原尺寸柱片', 'frameWidth': document['uprightFrame']['width'],
+                  'frameHeight': document['uprightFrame']['height'], 'status': 'passed', 'dimensions': nominal['dimensions'], 'actualDimensions': nominal['dimensions']}]
+        for width in {summary['widthMinimum'], summary['widthMaximum']}:
+            for height in {heights[0], heights[-1]}:
+                cases.append({'label': f'柱片宽 {width:g} / 高 {height:g}', 'frameWidth': width, 'frameHeight': height,
+                              'dimensions': [width, nominal['dimensions'][1], height], 'status': 'pending'})
+        report.update(cases=cases, axes=[0, 2], nominalDimensions=nominal['dimensions'],
+                      rangeIsExplicit=True, scope='按柱片宽度基准和完整分格高度检查边界组合；每次使用仍重建真实 CAD。')
+        for case in cases[1:]:
+            self.check(job)
+            case['status'] = 'running'
+            report['message'] = '正在验收 ' + case['label']
+            self.repository.save_qualification(job['draftId'], report)
+            try:
+                result = await self.geometry_work(job, lambda: solve_frame(document, provider, {
+                    'frameDimensions': {'width': case['frameWidth'], 'height': case['frameHeight']}}))
+            except ResizeFailure as error:
+                case.update(status='failed', error={'code': error.code, 'message': str(error), 'details': error.details})
+                raise
+            case.update(status='passed', dimensions=result['dimensions'], actualDimensions=result['dimensions'], verification=result['document']['geometryDesign']['verification'])
+        report.update(status='passed', message='柱片制作验收通过，已保存原尺寸和拼装规则，可发布', detail='')
+        self.repository.save_qualification(job['draftId'], report, document)
 
     async def verify_builtin_braces(self, job, nominal, provider, publications):
         """The usage switch cannot bypass qualification of a frame's capability.
@@ -222,6 +277,9 @@ class QualificationJobs:
             failures = [c for c in draft["checks"] if c["status"] == "fail"]
             if failures: raise ResizeFailure("请先处理基础数据错误", "AUTHORING_DATA_INVALID", failures)
             provider, publications = await load_geometry(self.app, job["document"], lambda: job["cancelled"], self.app.state.resize_jobs.geometry_cache)
+            if job['document'].get('uprightFrame'):
+                await self.qualify_frame(job, provider)
+                return
             baseline = await self.solve(job, job["document"], provider, publications)
             nominal = baseline["document"]
             baseline_hash = digest(nominal)

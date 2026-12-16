@@ -167,6 +167,18 @@ export type GeometryRelation = { id: string; a: GeometryEndpoint; b: GeometryEnd
 export type GeometryLock = { path: string[]; parameterId?: string | null };
 export type GeometryDesign = { version: 1; axes: "xyz"; anchor: "bottom-center"; locks: GeometryLock[]; relations: GeometryRelation[]; dimensions: Vector3; solverVersion: string; inputHash: string; verified: boolean; interfaceSnapshots?: Array<Record<string, unknown>>; verification?: Record<string, unknown> };
 
+export type PositionSelection = {
+  template: PartTemplateReference;
+  variantId?: string | null;
+  parameterValues: Record<string, ParameterValue>;
+};
+export type AssemblyPlan = {
+  recipeId: "upright-frame" | "beam" | null;
+  recipeVersion: 1;
+  selections: Record<string, PositionSelection>;
+  positionMemberIds: Record<string, string>;
+  confirmedSelectionHash: string | null;
+};
 export type ComponentDocument = {
   schemaVersion: "component-1.0" | "component-1.1";
   templateKind: "component";
@@ -184,6 +196,8 @@ export type ComponentDocument = {
   braceGenerationRules?: BraceGenerationRule[];
   rules: ComponentRule[];
   geometryDesign?: GeometryDesign | null;
+  assemblyPlan?: AssemblyPlan | null;
+  uprightFrame?: import('./uprightFrame').UprightFrame | null;
 };
 
 export function createComponentDocument(): ComponentDocument {

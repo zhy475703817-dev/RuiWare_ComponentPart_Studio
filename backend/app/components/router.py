@@ -1,13 +1,38 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
 from .models import ActionBatchRequest, ActionRequest, CreateDraftRequest, PublishRequest
+from .component_recipes import RECIPES
+from .selection import confirm_selection
+from .selection_catalog import list_selection_parts, selection_options
 
 
 router = APIRouter(prefix="/api/component-drafts", tags=["组件草稿"])
 publication_router = APIRouter(prefix="/api/published-components", tags=["组件发布库"])
+selection_router = APIRouter(prefix='/api', tags=['组件选型'])
+
+
+@selection_router.get('/component-recipes')
+def get_recipes():
+    return {'items': list(RECIPES.values()), 'count': len(RECIPES)}
+
+
+@selection_router.get('/component-selection/parts')
+def selection_parts(request: Request, family: str):
+    return list_selection_parts(request.app.state, family)
+
+
+@selection_router.get('/component-selection/parts/{publication_id}/options')
+async def part_options(request: Request, publication_id: str, sha256: str = Query(pattern=r'^[a-fA-F0-9]{64}$')):
+    return await selection_options(request.app.state, publication_id, sha256)
+
+
+@router.post('/{draft_id}/selection/confirm')
+async def confirm_draft_selection(request: Request, draft_id: str, body: PublishRequest):
+    return await confirm_selection(request.app, draft_id, body.expectedRevision)
 
 
 @publication_router.get("")
@@ -62,6 +87,15 @@ def get_draft(request: Request, draft_id: str, afterRevision: int = Query(defaul
     return request.app.state.drafts.get(draft_id, after_revision=afterRevision)
 
 
+@router.delete("/{draft_id}", status_code=204)
+async def delete_draft(request: Request, draft_id: str, expectedRevision: int = Query(ge=1, le=9007199254740991)):
+    state = request.app.state
+    await run_in_threadpool(state.drafts.delete, draft_id, expectedRevision)
+    state.qualification_jobs.discard_draft(draft_id)
+    state.resize_jobs.discard_draft(draft_id)
+    return Response(status_code=204)
+
+
 @router.post("/{draft_id}/actions")
 def update_draft(request: Request, draft_id: str, body: ActionRequest):
     return request.app.state.drafts.update(draft_id, body.expectedRevision, body.action)
@@ -70,6 +104,16 @@ def update_draft(request: Request, draft_id: str, body: ActionRequest):
 @router.post("/{draft_id}/actions/batch")
 def update_draft_batch(request: Request, draft_id: str, body: ActionBatchRequest):
     return request.app.state.drafts.update(draft_id, body.expectedRevision, body.actions)
+
+
+@router.post('/{draft_id}/proposals/{proposal_id}/{decision}')
+def review_proposal(request: Request, draft_id: str, proposal_id: str, decision: str, body: PublishRequest):
+    return request.app.state.drafts.review_proposal(draft_id, proposal_id, body.expectedRevision, decision)
+
+
+@router.post('/{draft_id}/agent-changes/{revision}/undo')
+def undo_agent_change(request: Request, draft_id: str, revision: int, body: PublishRequest):
+    return request.app.state.drafts.undo_agent_change(draft_id, revision, body.expectedRevision)
 
 
 @router.put("/{draft_id}/evidence/{evidence_id}")

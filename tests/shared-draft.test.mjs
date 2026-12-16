@@ -8,11 +8,16 @@ import { SharedDraftController } from '../src/app/sharedDraft.ts';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const envelope = (draftId, document) => ({ draftId, document, checks: validateComponent(document) });
 function server() {
-  const documents = new Map();
-  let serial = 0;
+  const documents = new Map([['draft-1', createComponentDocument()]]);
+  let serial = 1;
   const api = {
     async list() { return { items: [...documents].map(([draftId, d]) => ({ draftId, name: d.definition.name, revision: d.revision, updatedAt: '' })) }; },
     async create() { const id = `draft-${++serial}`; documents.set(id, createComponentDocument()); return envelope(id, structuredClone(documents.get(id))); },
+    async remove(id, revision) {
+      const { document } = await api.get(id);
+      if (document.revision !== revision) throw Object.assign(new Error('conflict'), { code: 'REVISION_CONFLICT' });
+      documents.delete(id);
+    },
     async get(id) { if (!documents.has(id)) throw Object.assign(new Error('missing'), { code: 'DRAFT_NOT_FOUND' }); return envelope(id, structuredClone(documents.get(id))); },
     async apply(id, revision, action) {
       const doc = documents.get(id);
@@ -24,6 +29,168 @@ function server() {
   };
   return { api, documents };
 }
+
+test('待审建议在修订不变时同步，审阅期间排队输入不会丢失', async () => {
+  const { api, documents } = server();
+  const read = api.get;
+  const proposal = { id: 'p', status: 'pending', baseRevision: 1, kind: 'document', createdAt: '', items: [] };
+  api.get = async (...args) => ({ ...await read(...args), proposals: [proposal] });
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  assert.equal(workspace.getSnapshot().proposals[0].id, 'p');
+  const gate = deferred(), requested = deferred();
+  api.reviewProposal = async (id, proposalId, revision, decision) => {
+    assert.equal(decision, 'accept');
+    requested.resolve(); await gate.promise;
+    documents.set(id, componentReducer(documents.get(id), { type: 'definition.patch', patch: { name: 'Agent' } }));
+    return { ...await read(id), proposals: [{ ...proposal, status: 'accepted' }] };
+  };
+  const accepting = workspace.reviewProposal('p', 'accept');
+  await requested.promise;
+  workspace.dispatch({ type: 'definition.patch', patch: { description: '用户输入' } });
+  gate.resolve(); await accepting; await workspace.flush();
+  assert.equal(documents.get('draft-1').definition.name, 'Agent');
+  assert.equal(documents.get('draft-1').definition.description, '用户输入');
+  assert.equal(workspace.getSnapshot().reviewBusy, false);
+});
+
+test('审阅冲突显示字段且保留待审建议，编辑仍可继续', async () => {
+  const { api } = server();
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  api.reviewProposal = async () => { throw Object.assign(new Error(), {
+    code: 'AGENT_REVIEW_CONFLICT', details: [{ label: '组件定义 / 名称' }],
+  }); };
+  await workspace.reviewProposal('p', 'accept');
+  assert.match(workspace.getSnapshot().reviewError, /名称/);
+  assert.equal(workspace.getSnapshot().status, 'ready');
+  workspace.dispatch({ type: 'definition.patch', patch: { name: '仍可编辑' } });
+  await workspace.flush();
+  assert.equal(workspace.getSnapshot().document.definition.name, '仍可编辑');
+});
+
+test('同修订建议能轮询出现，拒绝前发出的迟到轮询不能恢复待审状态', async () => {
+  const { api } = server();
+  const read = api.get;
+  let proposals = [];
+  api.get = async (...args) => ({ ...await read(...args), proposals: structuredClone(proposals) });
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  proposals = [{ id: 'p', status: 'pending', baseRevision: 1, kind: 'document', createdAt: '', items: [] }];
+  await workspace.poll();
+  assert.equal(workspace.getSnapshot().proposals[0].status, 'pending');
+  const gate = deferred(), requested = deferred();
+  const get = api.get;
+  api.get = async (...args) => { const result = await get(...args); requested.resolve(); await gate.promise; return result; };
+  const polling = workspace.poll();
+  await requested.promise;
+  api.reviewProposal = async () => {
+    proposals = [{ ...proposals[0], status: 'rejected' }];
+    return { ...await read('draft-1'), proposals };
+  };
+  await workspace.reviewProposal('p', 'reject');
+  gate.resolve(); await polling;
+  assert.equal(workspace.getSnapshot().proposals[0].status, 'rejected');
+});
+
+test('删除后打开剩余草稿，清空后刷新不重建，仍可新增', async () => {
+  const { api, documents } = server();
+  const second = await api.create();
+  const workspace = new SharedDraftController(api);
+  await workspace.start(second.draftId);
+  await workspace.deleteCurrent(second.draftId, 1);
+  assert.equal(workspace.getSnapshot().draftId, 'draft-1');
+  assert.deepEqual(workspace.getSnapshot().items.map(item => item.draftId), ['draft-1']);
+  await workspace.deleteCurrent('draft-1', 1);
+  assert.equal(workspace.getSnapshot().draftId, null);
+  assert.equal(workspace.getSnapshot().status, 'empty');
+  assert.deepEqual(workspace.getSnapshot().items, []);
+  await workspace.start('draft-1');
+  assert.equal(documents.size, 0);
+  await workspace.create();
+  assert.equal(workspace.getSnapshot().draftId, 'draft-3');
+  assert.equal(workspace.getSnapshot().status, 'ready');
+});
+
+test('保存中、确认对象过期或远端修订变化时不会误删', async () => {
+  const { api, documents } = server();
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  workspace.dispatch({ type: 'definition.patch', patch: { name: '保存中' } });
+  await workspace.deleteCurrent('draft-1', 1);
+  await workspace.flush();
+  await workspace.deleteCurrent('draft-1', 1);
+  await workspace.deleteCurrent('draft-2', 2);
+  assert.equal(documents.size, 1);
+  await api.apply('draft-1', 2, { type: 'definition.patch', patch: { name: '远端新版本' } });
+  await workspace.deleteCurrent('draft-1', 2);
+  assert.equal(workspace.getSnapshot().status, 'conflict');
+  assert.match(workspace.getSnapshot().error, /未删除/);
+  await workspace.reload();
+  assert.equal(workspace.getSnapshot().document.definition.name, '远端新版本');
+});
+
+test('其他页面删除后自动切换，迟到的列表不会重新显示已删除项', async () => {
+  const { api, documents } = server();
+  await api.create();
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  const gate = deferred(), requested = deferred();
+  const list = api.list;
+  api.list = async () => {
+    api.list = list;
+    const result = await list();
+    requested.resolve();
+    await gate.promise;
+    return result;
+  };
+  const polling = workspace.poll();
+  await requested.promise;
+  await workspace.deleteCurrent('draft-1', 1);
+  gate.resolve();
+  await polling;
+  assert.deepEqual(workspace.getSnapshot().items.map(item => item.draftId), ['draft-2']);
+  documents.delete('draft-2');
+  await workspace.poll();
+  assert.equal(workspace.getSnapshot().status, 'empty');
+});
+
+test('删除响应丢失后重新读取，不会重复删除或丢失剩余草稿', async () => {
+  const { api, documents } = server();
+  const second = await api.create();
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  const remove = api.remove;
+  let attempts = 0;
+  api.remove = async (...args) => {
+    attempts++;
+    await remove(...args);
+    throw new Error('connection closed');
+  };
+  await workspace.deleteCurrent('draft-1', 1);
+  assert.equal(workspace.getSnapshot().status, 'error');
+  assert.match(workspace.getSnapshot().error, /无法确认删除结果/);
+  await workspace.retry();
+  assert.equal(attempts, 1);
+  assert.equal(workspace.getSnapshot().draftId, second.draftId);
+  assert.equal(documents.size, 1);
+});
+
+test('其他页面删除当前草稿后保留未保存输入，直到用户主动放弃', async () => {
+  const { api, documents } = server();
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  documents.delete('draft-1');
+  api.apply = async id => api.get(id);
+  workspace.dispatch({ type: 'definition.patch', patch: { name: '待备份的输入' } });
+  await assert.rejects(workspace.flush());
+  await workspace.poll();
+  assert.equal(workspace.getSnapshot().dirty, true);
+  assert.equal(workspace.getSnapshot().document.definition.name, '待备份的输入');
+  await workspace.reload();
+  assert.equal(workspace.getSnapshot().status, 'empty');
+  assert.equal(workspace.getSnapshot().dirty, false);
+});
 
 test('未插入的连接不能报告成功，且不影响后续保存', async () => {
   const { api } = server();
@@ -177,7 +344,6 @@ test('切换草稿前保存，迟到的旧草稿读取不覆盖新选择', async
 
 test('失效的保存标识回退到可用草稿；释放后迟到响应不会发布状态', async () => {
   const { api } = server();
-  await api.create();
   const workspace = new SharedDraftController(api);
   await workspace.start('deleted-draft');
   assert.equal(workspace.getSnapshot().draftId, 'draft-1');
@@ -208,7 +374,6 @@ test('导出等待所有待保存操作，错误期间拒绝导出旧版本', as
 
 test('首次连接失败后重试仍打开链接指定的草稿，不切换到列表第一项', async () => {
   const { api } = server();
-  await api.create();
   await api.create();
   const get = api.get;
   let offline = true;

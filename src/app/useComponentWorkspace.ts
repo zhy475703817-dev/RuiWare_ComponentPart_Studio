@@ -16,11 +16,14 @@ import { alignInterfaceFaces } from "../domain/faceAlignment";
 import { loadConnectionGeometry } from "../library/connectionGeometry";
 import { connectionStateKey } from "../domain/connectionState";
 import { useModelEditing } from "./useModelEditing";
+import { canEnterStage } from "../domain/selectionProgress";
+import { confirmSelection, fetchRecipes, type ComponentRecipe } from "../library/componentSelection";
 
 const initialMessage = "完善组件定义信息后，可进入装配阶段选择成员";
 
 export function useComponentWorkspace() {
   const [shared, setShared] = useState(initialSharedState);
+  const empty = shared.status === "empty";
   const controller = useRef<SharedDraftController | null>(null);
   const [stage, setStageState] = useState<StageId>(() => {
     const requested = new URL(window.location.href).searchParams.get("stage");
@@ -35,6 +38,17 @@ export function useComponentWorkspace() {
   const [adding, setAdding] = useState(false);
   const addingLock = useRef(false);
   const [libraryRefreshToken, setLibraryRefreshToken] = useState(0);
+  const [recipes, setRecipes] = useState<ComponentRecipe[]>([]);
+  const [recipeError, setRecipeError] = useState("");
+  const [recipeReload, setRecipeReload] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setRecipeError("");
+    void fetchRecipes(abort.signal).then(result => setRecipes(result.items)).catch(error => {
+      if (!abort.signal.aborted) setRecipeError(error instanceof Error ? error.message : "组件模板目录读取失败。");
+    });
+    return () => abort.abort();
+  }, [recipeReload]);
   const { document, checks } = shared;
   const model = useModelEditing({ controller, draftId: shared.draftId, document,
     enabled: (shared.status === "ready" || shared.status === "saving") && !publishing && !adding,
@@ -50,7 +64,7 @@ export function useComponentWorkspace() {
 
   useEffect(() => {
     const workspace = controller.current;
-    if (!workspace || stage === "parameters" || document.geometryDesign || shared.status !== "ready" || syncedGeometry.current === geometryKey) return;
+    if (!workspace || stage === "parameters" || document.geometryDesign || document.uprightFrame || shared.status !== "ready" || syncedGeometry.current === geometryKey) return;
     const abort = new AbortController();
     const initial = workspace.getSnapshot();
     void (async () => {
@@ -93,9 +107,18 @@ export function useComponentWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (!shared.draftId) return;
-    try { localStorage.setItem("component-draft-id", shared.draftId); } catch { /* The current session remains usable. */ }
-  }, [shared.draftId]);
+    if (!shared.draftId && !empty) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("draft") && url.searchParams.get("draft") !== shared.draftId) {
+      if (shared.draftId) url.searchParams.set("draft", shared.draftId);
+      else url.searchParams.delete("draft");
+      window.history.replaceState(null, "", url);
+    }
+    try {
+      if (shared.draftId) localStorage.setItem("component-draft-id", shared.draftId);
+      else localStorage.removeItem("component-draft-id");
+    } catch { /* The current session remains usable. */ }
+  }, [shared.draftId, empty]);
 
   useEffect(() => {
     if (!shared.dirty) return;
@@ -107,10 +130,51 @@ export function useComponentWorkspace() {
   function dispatch(action: ComponentAction) { return controller.current?.dispatch(action) ?? false; }
 
   function setStage(next: StageId) {
+    const current = controller.current?.getSnapshot() ?? shared;
+    const access = stageAccess(next, current);
+    if (!access.allowed) { setMessage(access.reason); return; }
     setStageState(next);
     const url = new URL(window.location.href);
     url.searchParams.set("stage", next);
     window.history.replaceState(null, "", url);
+  }
+
+  function stageAccess(next: StageId, current = shared) {
+    if (!current.draftId && next !== "definition") return { allowed: false, reason: "请先选择或新增组件。" };
+    const codeUnique = !current.items.some(item => item.draftId !== current.draftId && item.code?.toUpperCase() === current.document.definition.code.toUpperCase());
+    return canEnterStage(current.document, next, { ...current, codeUnique });
+  }
+
+  useEffect(() => {
+    if (shared.status === "loading" || shared.status === "saving" || shared.dirty) return;
+    const access = stageAccess(stage);
+    if (!access.allowed) {
+      const fallback = stageAccess("assembly").allowed ? "assembly" : "definition";
+      setStageState(fallback);
+      const url = new URL(window.location.href);
+      url.searchParams.set("stage", fallback);
+      window.history.replaceState(null, "", url);
+      setMessage(access.reason);
+    }
+  }, [shared.draftId, shared.document.assemblyPlan, shared.status, stage]);
+
+  async function confirmPartSelection() {
+    const workspace = controller.current;
+    if (!workspace || !editable || addingLock.current) return;
+    const draftId = workspace.getSnapshot().draftId;
+    addingLock.current = true; setAdding(true);
+    try {
+      await workspace.flush();
+      const current = workspace.getSnapshot();
+      if (!draftId || current.draftId !== draftId || current.dirty || current.status !== "ready") throw new Error("请先处理草稿保存状态。");
+      setMessage("正在校验规格并建立独立装配成员…");
+      await confirmSelection(draftId, current.document.revision);
+      if (controller.current !== workspace || workspace.getSnapshot().draftId !== draftId) return;
+      await workspace.reload();
+      setPreviewTemplate(null);
+      setMessage("选型已确认。可继续配置连接、接口及参数。");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "确认选型失败，请重试。"); }
+    finally { addingLock.current = false; setAdding(false); }
   }
 
   function resetSelection() {
@@ -132,6 +196,17 @@ export function useComponentWorkspace() {
     if (publishing || adding || !id || id === shared.draftId) return;
     try { await controller.current?.select(id); if (controller.current?.getSnapshot().status === "ready") resetSelection(); }
     catch { setMessage("请先处理未保存的修改，再切换草稿。"); }
+  }
+
+  async function deleteDraft() {
+    const workspace = controller.current;
+    if (!workspace || !editable || !shared.draftId || shared.status !== "ready") return;
+    const { name, code } = document.definition;
+    const label = `${name || "未命名组件"} · ${code || "未编码"}`;
+    if (await workspace.deleteCurrent(shared.draftId, document.revision) && controller.current === workspace) {
+      resetSelection();
+      setMessage(`已删除草稿「${label}」。`);
+    }
   }
 
   function addMate(mate: Mate) {
@@ -269,6 +344,7 @@ export function useComponentWorkspace() {
   async function addPublishedTemplate(template: PublishedTemplate) {
     const workspace = controller.current;
     if (!workspace || !editable || addingLock.current) return;
+    if (workspace.getSnapshot().document.assemblyPlan) { setMessage("请点击预设位置选择零件。"); return; }
     addingLock.current = true;
     const draftId = workspace.getSnapshot().draftId;
     setAdding(true);
@@ -335,16 +411,19 @@ export function useComponentWorkspace() {
   }
 
   const geometryMessage = geometryStatus?.key === geometryKey ? geometryStatus.error ? `接口位置更新失败：${geometryStatus.error}` : "正在按当前参数更新接口位置和连接面…" : "";
-  const syncMessage = shared.error || geometryMessage || (shared.status === "loading" ? "正在读取组件草稿…" : shared.status === "saving" ? "正在保存组件草稿…" : shared.notice || message);
+  const syncMessage = shared.error || geometryMessage || (empty ? "请选择或新增组件。" : shared.status === "loading" ? "正在读取组件草稿…" : shared.status === "saving" ? "正在保存组件草稿…" : shared.notice || message);
   return { document, dispatch, stage, setStage, selectedMemberId, selectedMemberIds, setSelectedMemberId, selectMembers, previewTemplate, setPreviewTemplate,
     selectionResetToken, message: syncMessage, setMessage, checks, newDraft, removeMember, addMate, connectInterfaces, removeConnection, setInterfaceExposure, renamePort, setInterfaceType, setInterfaceConnectableTypes, addSlot, patchSlot, removeSlot, exportDraft,
-    shared, editable, selectDraft, publishDraft, publishing, adding, addPublishedTemplate, libraryRefreshToken,
+    shared, editable, selectDraft, deleteDraft, publishDraft, publishing, adding, addPublishedTemplate, libraryRefreshToken,
+    recipes, recipeError, retryRecipes: () => setRecipeReload(value => value + 1), stageAccess, confirmPartSelection,
     copyMember, duplicateMembers, copySelection, startPaste, cancelPaste, pasteAt, pasteMembers, pasteAnchor,
     removeSelection, toggleGroup, enterComponent,
     moveMember, transformMember, transformMembers, setPlanarMovement, groundMember, undoModel, undoCount, undoing,
     downloadLocalDraft, draftBackupMessage,
     onEvidenceUploaded: (draftId: string, additions: import("../domain/component").EvidenceFile[]) => controller.current?.appendEvidence(draftId, additions) ?? false,
     dismissAgentChanges: () => controller.current?.dismissAgentChanges(),
+    reviewAgentProposal: (id: string, decision: 'accept' | 'reject') => { void controller.current?.reviewProposal(id, decision); },
+    undoAgentChange: (revision: number) => { void controller.current?.undoAgentChange(revision); },
     retrySave: () => { void controller.current?.retry().catch(() => {}); },
     reloadDraft: () => { void controller.current?.reload(); },
   };

@@ -5,6 +5,7 @@ import { isValidComponentCode } from "./componentCode.ts";
 import { assessInterfaceCompatibility } from "./interfaceCompatibility.ts";
 import { columnFrameMembers, hasBuiltInBraces } from "./bracePolicy.ts";
 import { auditHardwareSelection } from "./hardwareSelection.ts";
+import { selectionConfirmed } from "./selectionProgress.ts";
 
 export type ValidationCheck = { id: string; label: string; status: "pass" | "fail" | "pending"; message: string };
 
@@ -67,6 +68,7 @@ export function validateComponent(document: ComponentDocument, codeUnique = true
   const check = (id: string, label: string, passed: boolean, failure: string): ValidationCheck => ({ id, label, status: passed ? "pass" : "fail", message: passed ? "基础数据检查通过" : failure });
   return [
     check("definition", "组件名称", document.definition.name.trim().length > 0, "请填写组件名称"),
+    ...(document.assemblyPlan ? [check("selection", "组件选型确认", selectionConfirmed(document), "请按预设位置选齐零件并确认选型")] : []),
     check("code.format", "组件编码格式", isValidComponentCode(document.definition.code), "编码须以大写字母开头，仅包含大写字母、数字、下划线或短横线，长度 3–40 位"),
     check("code.unique", "组件编码唯一", codeUnique, "该编码已被其他组件草稿使用"),
     check("members", "装配成员", members.length > 0 && members.every(member => member.id.trim()) && memberIds.size === members.length, "请加入零部件，成员标识需唯一"),
