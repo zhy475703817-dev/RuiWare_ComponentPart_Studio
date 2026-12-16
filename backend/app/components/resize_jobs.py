@@ -243,8 +243,12 @@ class ResizeJobs:
 
     def get(self, draft_id, job_id):
         job = self.jobs.get(job_id)
+        saved = self.app.state.drafts.resize_history(draft_id)
+        if job is not None and saved and saved['jobId'] == job_id:
+            job.update(status='applied', appliedRevision=saved['appliedRevision'], before=saved['before'], message='几何修改已应用')
+        elif job is not None and job['status'] == 'applied' and not saved:
+            job.update(status='stale', message='此几何修改已撤销或被后续修改替代')
         if job is None:
-            saved = self.app.state.drafts.resize_history(draft_id)
             if saved and saved["jobId"] == job_id: job = saved
         if job is None or job["draftId"] != draft_id:
             raise ComponentError(404, "RESIZE_JOB_NOT_FOUND")
@@ -350,7 +354,8 @@ class ResizeJobs:
         if body.expectedRevision != job["expectedRevision"] or body.checksum != job["result"]["checksum"]:
             raise ComponentError(409, "RESIZE_PREVIEW_MISMATCH")
         result = self.app.state.drafts.replace_geometry(draft_id, body.expectedRevision, job["result"]["document"], history={"jobId": body.jobId, "checksum": body.checksum}, actor=actor)
-        job.update(status="applied", appliedRevision=result["document"]["revision"], message="几何联动已整体保存")
+        if 'proposal' not in result:
+            job.update(status="applied", appliedRevision=result["document"]["revision"], message="几何联动已整体保存")
         return result
 
     @serialized
@@ -358,8 +363,9 @@ class ResizeJobs:
         job = self.get(draft_id, body.jobId)
         if job["status"] != "applied" or job.get("appliedRevision") != body.expectedRevision or body.checksum != job["result"]["checksum"]:
             raise ComponentError(409, "RESIZE_UNDO_STALE")
-        result = self.app.state.drafts.replace_geometry(draft_id, body.expectedRevision, job["before"], actor=actor)
-        job.update(status="stale", message="已恢复应用前的组件")
+        result = self.app.state.drafts.replace_geometry(draft_id, body.expectedRevision, job["before"], history={'undoJobId': body.jobId}, actor=actor)
+        if 'proposal' not in result:
+            job.update(status="stale", message="已恢复应用前的组件")
         return result
 
 

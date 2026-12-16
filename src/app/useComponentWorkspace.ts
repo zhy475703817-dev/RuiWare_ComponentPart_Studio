@@ -422,6 +422,8 @@ export function useComponentWorkspace() {
     downloadLocalDraft, draftBackupMessage,
     onEvidenceUploaded: (draftId: string, additions: import("../domain/component").EvidenceFile[]) => controller.current?.appendEvidence(draftId, additions) ?? false,
     dismissAgentChanges: () => controller.current?.dismissAgentChanges(),
+    reviewAgentProposal: (id: string, decision: 'accept' | 'reject') => { void controller.current?.reviewProposal(id, decision); },
+    undoAgentChange: (revision: number) => { void controller.current?.undoAgentChange(revision); },
     retrySave: () => { void controller.current?.retry().catch(() => {}); },
     reloadDraft: () => { void controller.current?.reload(); },
   };

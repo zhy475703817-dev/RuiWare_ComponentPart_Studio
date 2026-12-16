@@ -9,10 +9,13 @@ import type { ValidationCheck } from "../domain/validation.ts";
 
 export type DraftChange = {
   actor: "agent" | "user"; fromRevision: number; revision: number; createdAt: string;
+  canUndo?: boolean; undoneRevision?: number | null;
   items: { path: string[]; label: string; kind: "added" | "removed" | "updated"; before: unknown; after: unknown }[];
 };
+export type AgentProposal = { id: string; kind: "document" | "config"; baseRevision: number;
+  status: "pending" | "accepted" | "rejected"; createdAt: string; resolvedRevision: number | null; items: DraftChange["items"] };
 export type DraftEnvelope = { draftId: string; document: ComponentDocument; checks: ValidationCheck[];
-  changes?: DraftChange[]; changesTruncated?: boolean; reconciled?: boolean };
+  changes?: DraftChange[]; changesTruncated?: boolean; reconciled?: boolean; proposals?: AgentProposal[]; agentHistory?: DraftChange[] };
 export type DraftSummary = { draftId: string; name: string; code: string; revision: number; updatedAt: string };
 export type DraftApi = {
   list: () => Promise<{ items: DraftSummary[] }>;
@@ -22,16 +25,19 @@ export type DraftApi = {
   apply: (id: string, revision: number, action: ComponentAction) => Promise<DraftEnvelope>;
   applyBatch: (id: string, revision: number, actions: ComponentAction[]) => Promise<DraftEnvelope>;
   export: (id: string) => Promise<unknown>;
+  reviewProposal: (id: string, proposalId: string, revision: number, decision: "accept" | "reject") => Promise<DraftEnvelope>;
+  undoAgentChange: (id: string, changeRevision: number, revision: number) => Promise<DraftEnvelope>;
 };
 export type SharedDraftState = {
   draftId: string | null; document: ComponentDocument; checks: ValidationCheck[]; items: DraftSummary[];
   status: "loading" | "empty" | "ready" | "saving" | "error" | "conflict"; dirty: boolean; error: string | null; notice: string;
   agentChanges: DraftChange[]; changesTruncated: boolean; userPriority: boolean;
+  proposals: AgentProposal[]; reviewBusy: boolean; reviewError: string | null;
 };
 
 export function initialSharedState(): SharedDraftState {
   return { draftId: null, document: createComponentDocument(), checks: [], items: [], status: "loading", dirty: false, error: null, notice: "",
-    agentChanges: [], changesTruncated: false, userPriority: false };
+    agentChanges: [], changesTruncated: false, userPriority: false, proposals: [], reviewBusy: false, reviewError: null };
 }
 
 const errorCode = (error: unknown): string => (error as { code?: string })?.code || "";
@@ -206,6 +212,9 @@ export class SharedDraftController {
   private disposed = false;
   private polling = false;
   private preferredId: string | null = null;
+  private reviewInFlight = false;
+  private reviewRequested = false;
+  private dismissedRevision = 0;
 
   constructor(api: DraftApi) { this.api = api; }
   getSnapshot = (): SharedDraftState => this.state;
@@ -232,7 +241,12 @@ export class SharedDraftController {
       ...this.pending,
     ];
     if (this.confirmed?.draftId === draft.draftId) this.recordChanges(draft);
-    else this.publish({ agentChanges: [], changesTruncated: false, userPriority: false });
+    else {
+      this.dismissedRevision = 0;
+      this.publish({ agentChanges: (draft.agentHistory || []).filter(change => change.revision > this.dismissedRevision),
+        changesTruncated: false, userPriority: false, reviewError: null });
+    }
+    this.publish({ proposals: draft.proposals || [] });
     this.confirmed = draft;
     try {
       this.pending.reduce(projectEdit, draft.document);
@@ -247,12 +261,50 @@ export class SharedDraftController {
   private recordChanges(draft: DraftEnvelope) {
     const after = this.confirmed?.document.revision ?? draft.document.revision;
     const changes = (draft.changes || []).filter(change => change.actor === "agent" && change.revision > after);
-    const combined = [...new Map([...this.state.agentChanges, ...changes].map(change => [change.revision, change])).values()];
+    const combined = draft.agentHistory
+      ? draft.agentHistory.filter(change => change.revision > this.dismissedRevision)
+      : [...new Map([...this.state.agentChanges, ...changes].map(change => [change.revision, change])).values()];
     this.publish({ agentChanges: combined.slice(-50),
       changesTruncated: this.state.changesTruncated || !!draft.changesTruncated || combined.length > 50,
       userPriority: this.state.userPriority || !!draft.reconciled });
   }
-  dismissAgentChanges() { this.publish({ agentChanges: [], changesTruncated: false, userPriority: false }); }
+  dismissAgentChanges() {
+    this.dismissedRevision = this.confirmed?.document.revision ?? 0;
+    this.publish({ agentChanges: [], changesTruncated: false, userPriority: false });
+  }
+  async reviewProposal(id: string, decision: "accept" | "reject") {
+    return this.review((draft) => this.api.reviewProposal(draft.draftId, id, draft.document.revision, decision));
+  }
+  async undoAgentChange(revision: number) {
+    return this.review((draft) => this.api.undoAgentChange(draft.draftId, revision, draft.document.revision));
+  }
+  private async review(action: (draft: DraftEnvelope) => Promise<DraftEnvelope>) {
+    if (this.reviewRequested || this.disposed) return;
+    this.reviewRequested = true;
+    this.editGeneration++;
+    const generation = this.generation;
+    try {
+      await this.flush();
+      if (this.disposed || generation !== this.generation || !this.confirmed) return;
+      this.reviewInFlight = true;
+      this.publish({ reviewBusy: true, reviewError: null });
+      const result = await action(this.confirmed);
+      if (!this.disposed && generation === this.generation) this.accept(result);
+    } catch (error) {
+      if (this.disposed || generation !== this.generation) return;
+      const detail = (error as { details?: { label?: string }[] })?.details?.map(item => item.label).filter(Boolean).join('、');
+      const message = errorCode(error) === 'AGENT_REVIEW_CONFLICT'
+        ? `相关字段或引用已有后续修改，操作未执行。${detail ? `请核对：${detail}` : '请核对相关对象。'}`
+        : errorCode(error) === 'REVISION_CONFLICT' ? '草稿已变化，操作未执行。请等待同步后核对并重试。'
+        : '无法确认操作结果，请检查连接；同步后可安全重试。';
+      this.publish({ reviewError: message });
+    } finally {
+      this.reviewInFlight = false;
+      this.reviewRequested = false;
+      this.publish({ reviewBusy: false });
+      this.beginSave();
+    }
+  }
   private reconcileItems(items: DraftSummary[]): DraftSummary[] {
     const draft = this.confirmed;
     return items.map(item => draft && item.draftId === draft.draftId && item.revision <= draft.document.revision
@@ -336,7 +388,7 @@ export class SharedDraftController {
     } });
   }
   private beginSave() {
-    if (this.saving || !this.pending.length || this.disposed) return;
+    if (this.saving || this.reviewInFlight || !this.pending.length || this.disposed) return;
     this.saving = this.save().finally(() => {
       this.saving = null;
       if (this.state.status === "saving") this.beginSave();
@@ -378,6 +430,7 @@ export class SharedDraftController {
     }
   }
   async flush() {
+    if (this.reviewInFlight) throw new Error('正在处理 Agent 建议，请稍后再试');
     while (this.saving) await this.saving;
     if (this.pending.length || !this.confirmed || ["error", "conflict"].includes(this.state.status)) throw new Error(this.state.error || "草稿尚未就绪");
   }
@@ -418,7 +471,7 @@ export class SharedDraftController {
     await this.start();
   }
   async deleteCurrent(id: string, revision: number): Promise<boolean> {
-    if (this.disposed || this.state.status !== "ready" || this.pending.length ||
+    if (this.disposed || this.reviewRequested || this.state.status !== "ready" || this.pending.length ||
         this.confirmed?.draftId !== id || this.confirmed.document.revision !== revision) return false;
     const generation = ++this.generation;
     this.publish({ status: "loading", error: null, notice: "" });
@@ -464,7 +517,7 @@ export class SharedDraftController {
     }
   }
   async poll() {
-    if (this.disposed || this.polling || this.state.status === "loading") return;
+    if (this.disposed || this.polling || this.reviewRequested || this.state.status === "loading") return;
     this.polling = true;
     const generation = this.generation;
     const editGeneration = this.editGeneration;
@@ -472,7 +525,7 @@ export class SharedDraftController {
       if (this.confirmed && !this.pending.length && this.state.status === "ready") {
         const draft = await this.api.get(this.confirmed.draftId, this.confirmed.document.revision);
         if (!this.disposed && generation === this.generation && editGeneration === this.editGeneration
-            && !this.pending.length && this.state.status === "ready" && draft.document.revision >= this.confirmed.document.revision) this.accept(draft);
+            && !this.reviewRequested && !this.pending.length && this.state.status === "ready" && draft.document.revision >= this.confirmed.document.revision) this.accept(draft);
       }
       if (!this.disposed && generation === this.generation) await this.refreshList();
     } catch (error) {
@@ -496,7 +549,7 @@ async function request<T>(path: string, body?: unknown, method = body === undefi
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = response.status === 204 ? undefined : await response.json();
-  if (!response.ok) throw Object.assign(new Error("草稿请求失败"), { status: response.status, code: data?.error?.code || "INVALID_REQUEST", current: data?.error?.current });
+  if (!response.ok) throw Object.assign(new Error("草稿请求失败"), { status: response.status, code: data?.error?.code || "INVALID_REQUEST", current: data?.error?.current, details: data?.error?.details });
   return data as T;
 }
 export const httpDraftApi: DraftApi = {
@@ -508,4 +561,6 @@ export const httpDraftApi: DraftApi = {
   apply: (id, expectedRevision, action) => request(`/${encodeURIComponent(id)}/actions`, { expectedRevision, action }),
   applyBatch: (id, expectedRevision, actions) => request(`/${encodeURIComponent(id)}/actions/batch`, { expectedRevision, actions }),
   export: id => request(`/${encodeURIComponent(id)}/export`),
+  reviewProposal: (id, proposalId, expectedRevision, decision) => request(`/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/${decision}`, { expectedRevision }),
+  undoAgentChange: (id, revision, expectedRevision) => request(`/${encodeURIComponent(id)}/agent-changes/${revision}/undo`, { expectedRevision }),
 };

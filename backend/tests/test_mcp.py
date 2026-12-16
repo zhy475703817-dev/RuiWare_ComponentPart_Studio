@@ -39,10 +39,39 @@ class MCPTests(unittest.TestCase):
             "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {},
         })
 
-    def call(self, client, name, arguments):
+    def call(self, client, name, arguments, *, accept_proposal=True):
         response = self.rpc(client, "tools/call", {"name": name, "arguments": arguments})
         self.assertEqual(response.status_code, 200, response.text)
-        return response.json()["result"]
+        result = response.json()["result"]
+        # Business workflow tests explicitly model the user's GUI acceptance.
+        # Review-gate tests opt out to inspect the unaccepted MCP response.
+        body = result.get('structuredContent', {})
+        if accept_proposal and not result.get('isError') and body.get('proposal'):
+            accepted = client.post(f"/api/component-drafts/{body['draftId']}/proposals/{body['proposal']['id']}/accept",
+                json={'expectedRevision': body['document']['revision']})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            latest = self.call(client, 'component_get_draft', {'draftId': body['draftId']}, accept_proposal=False)['structuredContent']
+            result['structuredContent'] = {**body, **latest}
+            result['content'] = [{'type': 'text', 'text': json.dumps(result['structuredContent'], ensure_ascii=False)}]
+        return result
+
+    def test_agent_edit_waits_for_gui_and_cannot_self_approve(self):
+        with self.client() as client:
+            draft = self.call(client, 'component_create_draft', {})['structuredContent']
+            edited = self.call(client, 'component_update_definition', {
+                'draftId': draft['draftId'], 'expectedRevision': 1, 'patch': {'name': '待审核名称'}}, accept_proposal=False)['structuredContent']
+            self.assertEqual(edited['document'], draft['document'])
+            self.assertEqual(edited['proposal']['status'], 'pending')
+            saved = client.get('/api/component-drafts/'+draft['draftId']).json()
+            self.assertEqual(saved['document'], draft['document'])
+            tools = self.rpc(client, 'tools/list').json()['result']['tools']
+            self.assertFalse(any('accept_proposal' in t['name'] or 'review_proposal' in t['name'] for t in tools))
+            accepted = client.post(f"/api/component-drafts/{draft['draftId']}/proposals/{edited['proposal']['id']}/accept", json={'expectedRevision': 1})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(accepted.json()['document']['definition']['name'], '待审核名称')
+            undone = client.post(f"/api/component-drafts/{draft['draftId']}/agent-changes/2/undo", json={'expectedRevision': 2})
+            self.assertEqual(undone.status_code, 200, undone.text)
+            self.assertEqual(undone.json()['document']['definition']['name'], draft['document']['definition']['name'])
 
     def test_initialize_discover_and_shared_draft_edit_conflict(self):
         with self.client() as client:

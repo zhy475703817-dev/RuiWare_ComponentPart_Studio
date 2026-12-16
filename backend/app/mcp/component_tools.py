@@ -39,7 +39,7 @@ def register(mcp, app, invoke):
 
     @mcp.tool(annotations=write, structured_output=False)
     async def component_configure_authoring(draftId: str, expectedRevision: Revision, config: QualificationConfig) -> CallToolResult:
-        """声明需要支持的调整方向、最小/最大尺寸及额外测试点，并自动重新验收。不得缩减用户要求的范围或删除失败测试来冒充通过。"""
+        """提交调整方向、最小/最大尺寸及额外测试点建议；用户在GUI接受后自动重新验收。不得缩减用户要求的范围或删除失败测试来冒充通过。"""
         return await invoke(lambda: app.state.drafts.configure_qualification(draftId, expectedRevision, config.model_dump()))
 
     async def edit(draft_id, revision, action):
@@ -58,6 +58,7 @@ def register(mcp, app, invoke):
                                     "publicationStorageConfigured": app.state.settings.minio.configured,
                                     "componentPublications": True, "assemblyEditing": True,
                                     "atomicActions": True, "libraryMaintenance": True,
+                                    "agentProposalReview": True, "independentAgentUndo": True,
                                     "geometryResize": True, "geometryPreviewRequiresApply": True,
                                     "templateAuthoringInfo": True, "authoringQualification": True,
                                     "publicationRequiresQualification": True, "publicationEvidence": True,
@@ -84,12 +85,12 @@ def register(mcp, app, invoke):
 
     @mcp.tool(annotations=write, structured_output=False)
     async def component_resize_apply(draftId: str, request: ResizeApplyRequest) -> CallToolResult:
-        """明确确认预览后，按revision、jobId、checksum原子应用几何结果。"""
+        """按revision、jobId、checksum提交几何结果建议；返回proposal，用户在GUI接受后才原子应用。"""
         return await invoke(app.state.resize_jobs.apply, draftId, request, actor="agent")
 
     @mcp.tool(annotations=write, structured_output=False)
     async def component_resize_undo(draftId: str, request: ResizeApplyRequest) -> CallToolResult:
-        """恢复上次应用前的完整组件；草稿后来被修改时拒绝覆盖。"""
+        """提交恢复上次几何应用前状态的建议；用户在GUI接受后生效，后续同字段修改或引用冲突时拒绝覆盖。"""
         return await invoke(app.state.resize_jobs.undo, draftId, request, actor="agent")
 
     @mcp.tool(annotations=write, structured_output=False)
@@ -104,7 +105,7 @@ def register(mcp, app, invoke):
 
     @mcp.tool(annotations=readonly, structured_output=False)
     async def component_get_draft(draftId: str) -> CallToolResult:
-        """读取草稿、基础检查及authoring制作检查；取得revision，先解决可预防的接口、联动和参数问题。"""
+        """读取已保存草稿、待审proposals、可撤销agentHistory和authoring检查；用户接受建议后重新取得实际revision，再继续依赖它的步骤。"""
         return await invoke(app.state.drafts.get, draftId)
 
     @mcp.tool(annotations=write, structured_output=False)

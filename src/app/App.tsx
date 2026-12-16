@@ -166,6 +166,7 @@ export function App() {
         <DeleteDraftButton shared={workspace.shared} disabled={draftActionsDisabled} onConfirm={workspace.deleteDraft}/>
       </div>
       {draftRecovery}
+      <AgentChanges shared={workspace.shared} onDismiss={workspace.dismissAgentChanges} onReview={workspace.reviewAgentProposal} onUndo={workspace.undoAgentChange}/>
       {workspace.shared.draftId && <section className="inspector-section" aria-label="组件定义信息">
         <div className="recipe-picker"><label htmlFor="component-recipe">组件模板{document.assemblyPlan ? "（必选）" : ""}</label>
           <select id="component-recipe" value={document.assemblyPlan?.recipeId ?? ""} disabled={!workspace.editable || members.length > 0 || !workspace.recipes.length} onChange={event => {
@@ -236,7 +237,7 @@ export function App() {
     inspector={<>
       {stage !== "definition" && draftRecovery}
       {stage === "definition" ? null : <>
-        <AgentChanges shared={workspace.shared} onDismiss={workspace.dismissAgentChanges}/>
+        <AgentChanges shared={workspace.shared} onDismiss={workspace.dismissAgentChanges} onReview={workspace.reviewAgentProposal} onUndo={workspace.undoAgentChange}/>
         <section className="inspector-section" aria-label="当前阶段面板"><h3>当前阶段 · {STAGES.find(item => item.id === stage)?.label}</h3><fieldset className="stage-fields" disabled={!workspace.editable || resize.applying}>{renderStage()}{["parameters", "validation", "publish"].includes(stage) && <QualificationPanel qualification={qualification} frameControlled={Boolean(document.uprightFrame)}/>}</fieldset>{stage !== "validation" && stage !== "publish" && <div className="next-hint" role="status">{workspace.message}</div>}</section>
         <section className="inspector-section"><h3>数据摘要</h3><div className="stats"><div><b>{members.length}</b><span>成员</span></div><div><b>{mates.length}</b><span>内部连接</span></div><div><b>{document.ports.length}</b><span>组件接口</span></div></div></section>
       </>}

@@ -106,6 +106,16 @@ def update_draft_batch(request: Request, draft_id: str, body: ActionBatchRequest
     return request.app.state.drafts.update(draft_id, body.expectedRevision, body.actions)
 
 
+@router.post('/{draft_id}/proposals/{proposal_id}/{decision}')
+def review_proposal(request: Request, draft_id: str, proposal_id: str, decision: str, body: PublishRequest):
+    return request.app.state.drafts.review_proposal(draft_id, proposal_id, body.expectedRevision, decision)
+
+
+@router.post('/{draft_id}/agent-changes/{revision}/undo')
+def undo_agent_change(request: Request, draft_id: str, revision: int, body: PublishRequest):
+    return request.app.state.drafts.undo_agent_change(draft_id, revision, body.expectedRevision)
+
+
 @router.put("/{draft_id}/evidence/{evidence_id}")
 async def upload_evidence(request: Request, draft_id: str, evidence_id: str, fileName: str = Query(max_length=255)):
     length = request.headers.get("content-length")

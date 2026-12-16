@@ -210,7 +210,7 @@ AI 应据此读取真实孔位和撑杆端口，调用 `component_set_brace_gene
 7. `component_validate_draft` 后，按已授权的发布目标调用 `component_publish_draft`。读取 `qualification` 的尺寸测试点与范围、`readiness.templateStatus` 和附件完整性。仅有 JSON 导出不能代替验收发布。
 8. 使用 `component_get_publication` 固定 SHA-256 回读并下载校验包；在另一草稿调用 `component_add_template_member(templateKind="component")`，验证可以作为子组件复用。交付时提供发布 ID、版本、哈希、下载地址、测试范围及未完成的工程验算。
 
-本仓库 `backend/tests/test_mcp_authoring_workflow.py` 对上述链路做真实 CAD 集成检查：选型不依赖包内 STL、全部制作步骤走 MCP、无证据禁止发布、双向尺寸验收、附件校验、发布回读和嵌套复用。只有外部 S3 边界使用内存替身，不替换 CAD 求解器或验收证据。
+本仓库 `backend/tests/test_mcp_authoring_workflow.py` 对上述链路做真实 CAD 集成检查：选型不依赖包内 STL、Agent 制作步骤走 MCP，用户通过 GUI 对应 REST 接受建议、无证据禁止发布、双向尺寸验收、附件校验、发布回读和嵌套复用。只有外部 S3 边界使用内存替身，不替换 CAD 求解器或验收证据。
 
 ### 已有草稿编辑
 
@@ -230,7 +230,7 @@ AI 应据此读取真实孔位和撑杆端口，调用 `component_set_brace_gene
 }
 ```
 
-4. 成功响应包含同一个 `draftId`、更新后的 `document` 和 `checks`；下次写入使用返回的新修订号。
+4. 修改成功表示建议已保存：响应中的 `document` 和 `checks` 仍对应当前已保存草稿，`proposal` 含 `id`、`baseRevision`、`status: "pending"` 和逐字段 `items`。等待用户在网页接受或拒绝，再用 `component_get_draft` 读取实际修订继续制作。不要把待审建议当成已执行，也不要假定修订已增加。
 5. 调用 `component_validate_draft` 检查，按实际需求配置范围；调用 `component_finish_authoring`，轮询 `component_authoring_status` 到终态。只有 `deliveryReady: true` 才标记制作完成；自动保存可能增加修订，下次写入前重新读取草稿。`component_export_draft` 可导出未完成草稿，不等于完成验收。
 
 普通数值参数按当前参数范围及绑定成员的有效范围约束，整数绑定按整数处理。几何模式下受约束的尺寸修改会要求使用几何联动。空草稿缺少成员和对外接口会失败。几何联动检查仅在真实 CAD 试算并应用验证结果后通过，其他情况下为 `pending`；规则执行仍为 `pending`。
@@ -243,11 +243,15 @@ AI 应据此读取真实孔位和撑杆端口，调用 `component_set_brace_gene
 
 网页可见时每两秒读取最新状态，窗口重新聚焦时也会读取。编辑期间立即显示本地输入、串行保存；未保存操作不会被轮询覆盖。同步检查成功后显示后端验证结果；保存期间显示的是本地预检查。
 
-普通编辑、批量编辑、装配操作及几何应用/撤销均在同一事务记录 `actor: "agent"` 和字段差异；REST 网页编辑保持 `actor: "user"`。批量编辑与自动对齐每次只创建一个修订，失败不留下部分连接或变换。来源由服务入口指定，客户端不能伪造。
+MCP 对已有草稿的普通编辑、批量编辑、选型确认、装配操作、几何应用/撤销以及验收范围配置均先保存为待审建议，不改动当前文档或启动该建议的验收。GUI 在定义和其他制作阶段展示前后差异及“接受建议 / 拒绝建议”。接受在事务内按字段合并，并记录 `actor: "agent"`；拒绝不增加文档修订。批量动作作为一个建议、一个修订处理。
+
+`component_get_draft` 的 `proposals` 包含全部待审建议及最近已处理建议，`agentHistory` 提供最近 50 次 Agent 修改及 `canUndo / undoneRevision`。网页的“撤销这次修改”只反向合并对应字段，保留后续无关编辑；同字段修改或新引用依赖会返回 `AGENT_REVIEW_CONFLICT`，整次操作不执行。接受、拒绝、撤销请求支持安全重试；后端重启后建议和撤销数据仍保留。升级前没有保存撤销快照的历史仅可查看。
+
+新建草稿的初始化仍直接创建独立草稿；自动制作验收保留原来的自动修复和保存行为，其产生的 Agent 修订也保存独立撤销快照。发布、发布库维护、任务取消等仍使用各自的已有流程。MCP 没有自我审批工具；GUI 审阅接口只供网页操作。此机制用于工作流分工，REST 接口的访问控制仍由部署环境负责。
 
 网页手动编辑优先。Agent 先保存而网页仍基于旧修订提交时，后端仅在全部中间修订均有完整记录且均来自 Agent 时，将网页提交的动作应用于最新草稿：同一字段以用户值为准，其他字段保留 Agent 修改。用户先保存时，过期的 MCP 写入仍返回 `REVISION_CONFLICT`，`isError` 为 true，`structuredContent.error.current` 携带最新草稿。Agent 不得自动换用最新修订覆盖用户输入；重新读取后应核对并由用户决定。用户优先针对并发旧修订编辑，不会永久锁定用户曾改过的字段。
 
-网页空闲时自动同步并显示“Agent 修改已同步”，差异面板按修订展示时间、中文字段名以及修改前后的值。保存响应也携带中间 Agent 修改，避免用户正在保存时漏掉差异提示；已发生用户优先合并时面板会明确说明。面板保留到用户关闭或切换草稿，最近最多展示 50 条修订变更，超出时显示提示。其他网页的修改不会标为 Agent。变更记录保存在 SQLite，升级前的历史不能追溯生成。
+网页空闲时自动同步建议和修改记录，差异面板展示来源修订、时间、中文字段名以及修改前后的值。最近最多展示 50 次已应用 Agent 修订；待审建议不随“收起记录”消失。其他网页的修改不会标为 Agent。变更记录保存在 SQLite，升级前的历史不能追溯生成。
 
 其他网页用户冲突、历史不完整、过期的重置动作仍返回 `REVISION_CONFLICT`。Agent 删除了用户正在编辑的对象或其引用时返回 `EDIT_TARGET_REMOVED`；其他结构冲突返回 `EDIT_STRUCTURE_CONFLICT`。这些情况不会假装保存成功，网页保留本页输入，暂停保存，提供“下载本地未保存副本”和“放弃未保存内容并重新读取”。本地副本是完整 `ComponentDocument`，可通过创建草稿工具的 `document` 参数恢复；导出工作流不将未保存副本当成共享草稿。网络失败可重试，但仍携带原修订号，防止响应丢失后重复覆盖。导出等待待保存队列完成；保存失败不会导出旧版本。关闭页面前若仍有未保存内容，浏览器会提示。
 
@@ -259,6 +263,9 @@ AI 应据此读取真实孔位和撑杆端口，调用 `component_set_brace_gene
 GET/POST /api/component-drafts
 GET      /api/component-drafts/{draftId}
 POST     /api/component-drafts/{draftId}/actions
+POST     /api/component-drafts/{draftId}/proposals/{proposalId}/accept
+POST     /api/component-drafts/{draftId}/proposals/{proposalId}/reject
+POST     /api/component-drafts/{draftId}/agent-changes/{revision}/undo
 GET      /api/component-drafts/{draftId}/validation
 GET      /api/component-drafts/{draftId}/export
 GET/POST/DELETE /api/component-drafts/{draftId}/qualification
@@ -266,6 +273,8 @@ PUT      /api/component-drafts/{draftId}/qualification/config
 ```
 
 编辑请求为 `{ "expectedRevision": 1, "action": { "type": "definition.patch", "patch": { "name": "新名称" } } }`。完整模型和动作 schema 见 `/docs`。
+
+接受、拒绝和独立撤销的 body 为 `{ "expectedRevision": 当前草稿修订号 }`。同字段修改、引用依赖或不合法的组合返回 HTTP 409 `AGENT_REVIEW_CONFLICT` 及字段详情；过期修订返回 `REVISION_CONFLICT`。制作示例每次草稿写入后都应等待 GUI 审阅，再继续依赖该结果的步骤。
 
 `GET /api/component-drafts/{id}?afterRevision=5` 返回当前文档及 R5 之后最近最多 50 条 `changes`，`changesTruncated` 表示较早的变更被省略。每条记录包含 `actor`（`user`/`agent`）、`fromRevision`、`revision`、`createdAt` 和 `items`（`path`、`label`、`kind`、`before`、`after`）。来源由 REST/MCP 服务入口决定，不接受请求自行声明。保存响应额外提供 `reconciled`，表示应用过用户优先规则。全部检查和记录在同一 SQLite 事务中执行。
 
