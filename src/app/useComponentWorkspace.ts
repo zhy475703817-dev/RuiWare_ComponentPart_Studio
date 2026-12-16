@@ -23,6 +23,7 @@ const initialMessage = "完善组件定义信息后，可进入装配阶段选�
 
 export function useComponentWorkspace() {
   const [shared, setShared] = useState(initialSharedState);
+  const empty = shared.status === "empty";
   const controller = useRef<SharedDraftController | null>(null);
   const [stage, setStageState] = useState<StageId>(() => {
     const requested = new URL(window.location.href).searchParams.get("stage");
@@ -106,9 +107,18 @@ export function useComponentWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (!shared.draftId) return;
-    try { localStorage.setItem("component-draft-id", shared.draftId); } catch { /* The current session remains usable. */ }
-  }, [shared.draftId]);
+    if (!shared.draftId && !empty) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("draft") && url.searchParams.get("draft") !== shared.draftId) {
+      if (shared.draftId) url.searchParams.set("draft", shared.draftId);
+      else url.searchParams.delete("draft");
+      window.history.replaceState(null, "", url);
+    }
+    try {
+      if (shared.draftId) localStorage.setItem("component-draft-id", shared.draftId);
+      else localStorage.removeItem("component-draft-id");
+    } catch { /* The current session remains usable. */ }
+  }, [shared.draftId, empty]);
 
   useEffect(() => {
     if (!shared.dirty) return;
@@ -130,6 +140,7 @@ export function useComponentWorkspace() {
   }
 
   function stageAccess(next: StageId, current = shared) {
+    if (!current.draftId && next !== "definition") return { allowed: false, reason: "请先选择或新增组件。" };
     const codeUnique = !current.items.some(item => item.draftId !== current.draftId && item.code?.toUpperCase() === current.document.definition.code.toUpperCase());
     return canEnterStage(current.document, next, { ...current, codeUnique });
   }
@@ -185,6 +196,17 @@ export function useComponentWorkspace() {
     if (publishing || adding || !id || id === shared.draftId) return;
     try { await controller.current?.select(id); if (controller.current?.getSnapshot().status === "ready") resetSelection(); }
     catch { setMessage("请先处理未保存的修改，再切换草稿。"); }
+  }
+
+  async function deleteDraft() {
+    const workspace = controller.current;
+    if (!workspace || !editable || !shared.draftId || shared.status !== "ready") return;
+    const { name, code } = document.definition;
+    const label = `${name || "未命名组件"} · ${code || "未编码"}`;
+    if (await workspace.deleteCurrent(shared.draftId, document.revision) && controller.current === workspace) {
+      resetSelection();
+      setMessage(`已删除草稿「${label}」。`);
+    }
   }
 
   function addMate(mate: Mate) {
@@ -389,10 +411,10 @@ export function useComponentWorkspace() {
   }
 
   const geometryMessage = geometryStatus?.key === geometryKey ? geometryStatus.error ? `接口位置更新失败：${geometryStatus.error}` : "正在按当前参数更新接口位置和连接面…" : "";
-  const syncMessage = shared.error || geometryMessage || (shared.status === "loading" ? "正在读取组件草稿…" : shared.status === "saving" ? "正在保存组件草稿…" : shared.notice || message);
+  const syncMessage = shared.error || geometryMessage || (empty ? "请选择或新增组件。" : shared.status === "loading" ? "正在读取组件草稿…" : shared.status === "saving" ? "正在保存组件草稿…" : shared.notice || message);
   return { document, dispatch, stage, setStage, selectedMemberId, selectedMemberIds, setSelectedMemberId, selectMembers, previewTemplate, setPreviewTemplate,
     selectionResetToken, message: syncMessage, setMessage, checks, newDraft, removeMember, addMate, connectInterfaces, removeConnection, setInterfaceExposure, renamePort, setInterfaceType, setInterfaceConnectableTypes, addSlot, patchSlot, removeSlot, exportDraft,
-    shared, editable, selectDraft, publishDraft, publishing, adding, addPublishedTemplate, libraryRefreshToken,
+    shared, editable, selectDraft, deleteDraft, publishDraft, publishing, adding, addPublishedTemplate, libraryRefreshToken,
     recipes, recipeError, retryRecipes: () => setRecipeReload(value => value + 1), stageAccess, confirmPartSelection,
     copyMember, duplicateMembers, copySelection, startPaste, cancelPaste, pasteAt, pasteMembers, pasteAnchor,
     removeSelection, toggleGroup, enterComponent,
@@ -400,6 +422,8 @@ export function useComponentWorkspace() {
     downloadLocalDraft, draftBackupMessage,
     onEvidenceUploaded: (draftId: string, additions: import("../domain/component").EvidenceFile[]) => controller.current?.appendEvidence(draftId, additions) ?? false,
     dismissAgentChanges: () => controller.current?.dismissAgentChanges(),
+    reviewAgentProposal: (id: string, decision: 'accept' | 'reject') => { void controller.current?.reviewProposal(id, decision); },
+    undoAgentChange: (revision: number) => { void controller.current?.undoAgentChange(revision); },
     retrySave: () => { void controller.current?.retry().catch(() => {}); },
     reloadDraft: () => { void controller.current?.reload(); },
   };

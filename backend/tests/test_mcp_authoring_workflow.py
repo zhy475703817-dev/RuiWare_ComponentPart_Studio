@@ -68,7 +68,13 @@ class MCPAuthoringWorkflowTests(unittest.TestCase):
     def call(self, tool, **arguments):
         result = self.rpc('tools/call', {'name': tool, 'arguments': arguments})
         self.assertFalse(result.get('isError'), result)
-        return result['structuredContent']
+        body = result['structuredContent']
+        if body.get('proposal'):
+            accepted = self.client.post(f"/api/component-drafts/{body['draftId']}/proposals/{body['proposal']['id']}/accept",
+                json={'expectedRevision': body['document']['revision']})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            body = self.call('component_get_draft', draftId=body['draftId'])
+        return body
 
     def edit(self, draft, tool, **arguments):
         result = self.call(tool, draftId=draft['draftId'], expectedRevision=draft['document']['revision'], **arguments)
@@ -100,7 +106,7 @@ class MCPAuthoringWorkflowTests(unittest.TestCase):
         self.assertTrue(result['isError'])
         self.assertEqual(result['structuredContent']['error']['code'], 'PARAMETER_INVALID')
 
-    def test_mcp_only_creation_qualification_publication_and_nested_reuse(self):
+    def test_mcp_creation_with_gui_acceptance_qualification_publication_and_nested_reuse(self):
         status = self.call('component_get_status')
         self.assertTrue(status['libraryConfigured'])
         self.assertTrue(status['publicationStorageConfigured'])
@@ -130,7 +136,7 @@ class MCPAuthoringWorkflowTests(unittest.TestCase):
         attachment = {'id': 'drawing', 'fileName': 'requirements.txt', 'mediaType': 'text/plain', 'size': len(content),
             'sha256': hashlib.sha256(content).hexdigest(), 'dataUrl': 'data:text/plain;base64,'+base64.b64encode(content).decode()}
         draft = self.edit(draft, 'component_update_definition', patch={'evidenceFiles': [attachment]})
-        self.call('component_configure_authoring', draftId=draft['draftId'], expectedRevision=draft['document']['revision'], config={'axes': [2]})
+        draft = self.call('component_configure_authoring', draftId=draft['draftId'], expectedRevision=draft['document']['revision'], config={'axes': [2]})
         draft, certificate = self.finish(draft)
         self.assertTrue(all(case['status'] == 'passed' for case in certificate['cases']))
         self.assertGreaterEqual(len(certificate['cases']), 3)
@@ -180,7 +186,7 @@ class MCPAuthoringWorkflowTests(unittest.TestCase):
         parent = self.edit(parent, 'component_add_template_member', publicationId=released['publicationId'], sha256=released['sha256'], templateKind='component')
         nested = parent['document']['assembly']['members'][0]
         parent = self.edit(parent, 'component_inherit_interface', memberId=nested['id'], interfaceId=nested['interfaces'][0]['id'], name='parent mount')
-        self.call('component_configure_authoring', draftId=parent['draftId'], expectedRevision=parent['document']['revision'], config={'axes': [2]})
+        parent = self.call('component_configure_authoring', draftId=parent['draftId'], expectedRevision=parent['document']['revision'], config={'axes': [2]})
         parent, parent_certificate = self.finish(parent)
         self.assertTrue(parent_certificate['deliveryReady'])
         self.assertTrue(parent['document']['assembly']['members'][0]['instanceDocument'])
@@ -211,7 +217,7 @@ class MCPAuthoringWorkflowTests(unittest.TestCase):
         self.assertEqual(job['status'], 'ready', job)
         draft = self.call('component_resize_apply', draftId=draft['draftId'], request={
             'expectedRevision': draft['document']['revision'], 'jobId': job['jobId'], 'checksum': job['result']['checksum']})
-        self.call('component_configure_authoring', draftId=draft['draftId'], expectedRevision=draft['document']['revision'],
+        draft = self.call('component_configure_authoring', draftId=draft['draftId'], expectedRevision=draft['document']['revision'],
             config={'axes': [2]})
         draft, report = self.finish(draft)
         self.assertEqual(len(draft['document']['assembly']['members']), 2)

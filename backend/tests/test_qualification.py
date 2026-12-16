@@ -274,11 +274,14 @@ class QualificationTests(unittest.TestCase):
             return response.json()['result']
         configured = call('component_configure_authoring', {'draftId': draft['draftId'], 'expectedRevision': 1, 'config': {'axes': [2]}})
         self.assertFalse(configured.get('isError'), configured)
-        finish = call('component_finish_authoring', {'draftId': draft['draftId'], 'expectedRevision': 1, 'retry': True})
+        self.assertEqual(configured['structuredContent']['document']['revision'], 1)
+        accepted = self.client.post(self.base+f"/proposals/{configured['structuredContent']['proposal']['id']}/accept", json={'expectedRevision': 1})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        finish = call('component_finish_authoring', {'draftId': draft['draftId'], 'expectedRevision': 2, 'retry': True})
         self.assertFalse(finish.get('isError'), finish)
         # An already queued job remains debounced; explicitly cancel then retry to run now.
         self.client.delete(self.base+'/qualification')
-        call('component_finish_authoring', {'draftId': draft['draftId'], 'expectedRevision': 1, 'retry': True})
+        call('component_finish_authoring', {'draftId': draft['draftId'], 'expectedRevision': 2, 'retry': True})
         self.assertTrue(self.wait()['deliveryReady'])
         status = call('component_authoring_status', {'draftId': draft['draftId']})['structuredContent']
         self.assertTrue(status['deliveryReady'])

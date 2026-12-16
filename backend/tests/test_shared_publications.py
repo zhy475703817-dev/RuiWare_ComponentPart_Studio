@@ -166,7 +166,10 @@ class SharedPublicationTests(unittest.TestCase):
                 'draftId': draft['draftId'], 'expectedRevision': 1, 'templateKind': 'component',
                 'publicationId': original['publicationId'], 'sha256': original['sha256'], 'position': [0, 0, 0]})
             self.assertFalse(imported.get('isError'), imported)
-            member = imported['structuredContent']['document']['assembly']['members'][0]
+            proposal = imported['structuredContent']['proposal']
+            accepted = reader.post(f"/api/component-drafts/{draft['draftId']}/proposals/{proposal['id']}/accept", json={'expectedRevision': 1})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            member = accepted.json()['document']['assembly']['members'][0]
             self.assertEqual(member['instanceDocument'], original['document'])
             # Older parent packages carry only a pinned child reference, not an instance snapshot.
             member.pop('instanceDocument')

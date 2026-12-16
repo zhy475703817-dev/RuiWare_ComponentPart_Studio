@@ -2,6 +2,8 @@ import json
 import hashlib
 from io import BytesIO
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -162,6 +164,53 @@ class ComponentTests(unittest.TestCase):
         return client.post(f"/api/component-drafts/{draft['draftId']}/actions", json={
             "expectedRevision": draft["document"]["revision"] if revision is None else revision, "action": action,
         })
+
+    def test_delete_draft_checks_revision_and_cleans_only_its_data(self):
+        with TestClient(create_app(dist_dir=None)) as client:
+            draft = self.create(client)
+            other = self.create(client)
+            draft_id = draft["draftId"]
+            url = f"/api/component-drafts/{draft_id}"
+            evidence = f"{url}/evidence/00000000-0000-0000-0000-000000000001"
+            self.assertEqual(client.put(evidence, params={"fileName": "test.txt"}, content=b"data").status_code, 200)
+            self.assertEqual(self.action(client, draft, {"type": "definition.patch", "patch": {"name": "新名称"}}).status_code, 200)
+            self.assertEqual(client.delete(url).status_code, 422)
+            conflict = client.delete(url, params={"expectedRevision": 1})
+            self.assertEqual(conflict.status_code, 409)
+            self.assertEqual(conflict.json()["error"]["code"], "REVISION_CONFLICT")
+            self.assertEqual(client.get(evidence).content, b"data")
+            self.assertEqual(client.get(url).json()["document"]["definition"]["name"], "新名称")
+            state = client.app.state
+            repo = state.drafts
+            repo.replace_geometry(draft_id, 2, repo.get(draft_id)["document"], history={"jobId": "history", "checksum": "test"})
+            repo.configure_qualification(draft_id, 3, {"axes": [2]})
+            repo.record_resize_failure(draft_id, 3, "design", [1, 2, 3], {"code": "RESIZE_NO_SOLUTION"})
+            preview = client.post(f"{url}/resize-jobs", json={"expectedRevision": 3, "inspectOnly": True}).json()
+            self.assertIn(preview["jobId"], state.resize_jobs.jobs)
+            self.assertEqual(client.delete(url, params={"expectedRevision": 3}).status_code, 204)
+            self.assertNotIn(preview["jobId"], state.resize_jobs.jobs)
+            # A late worker result must not recreate orphaned records.
+            repo.record_resize_failure(draft_id, 3, "design", [1, 2, 3], {"code": "RESIZE_NO_SOLUTION"})
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertEqual(client.get(evidence).status_code, 404)
+            self.assertEqual(client.delete(url, params={"expectedRevision": 3}).status_code, 404)
+            self.assertEqual([item["draftId"] for item in client.get("/api/component-drafts").json()["items"]], [other["draftId"]])
+            self.assertEqual(client.get(f"/api/component-drafts/{other['draftId']}").status_code, 200)
+            self.assertNotIn(draft_id, state.qualification_jobs.jobs)
+            with closing(sqlite3.connect(repo.path)) as db:
+                for table in ("component_draft_changes", "component_draft_evidence", "component_resize_history",
+                              "component_resize_failures", "component_qualification_configs", "component_qualifications"):
+                    self.assertIsNone(db.execute(f"SELECT 1 FROM {table} WHERE draft_id=?", (draft_id,)).fetchone())
+
+    def test_publish_snapshot_survives_draft_deletion(self):
+        with TestClient(create_app(dist_dir=None)) as client:
+            draft = self.create(client)
+            url = f"/api/component-drafts/{draft['draftId']}"
+            published = client.post(f"{url}/publish", json={"expectedRevision": 1}).json()
+            self.assertEqual(client.delete(url, params={"expectedRevision": 1}).status_code, 204)
+            self.assertEqual(client.get("/api/component-drafts").json()["items"], [])
+            self.assertEqual(client.app.state.drafts.publication(published["publicationId"])["document"], published["document"])
+            self.assertEqual(hashlib.sha256(client.get(published["downloadUrl"]).content).hexdigest(), published["sha256"])
 
     def test_component_codes_are_generated_and_duplicates_fail_validation(self):
         from backend.app.components.models import ComponentAction
