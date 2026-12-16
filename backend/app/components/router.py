@@ -1,6 +1,7 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
 from .models import ActionBatchRequest, ActionRequest, CreateDraftRequest, PublishRequest
@@ -84,6 +85,15 @@ def create_draft(request: Request, body: CreateDraftRequest):
 @router.get("/{draft_id}")
 def get_draft(request: Request, draft_id: str, afterRevision: int = Query(default=0, ge=0, le=9007199254740991)):
     return request.app.state.drafts.get(draft_id, after_revision=afterRevision)
+
+
+@router.delete("/{draft_id}", status_code=204)
+async def delete_draft(request: Request, draft_id: str, expectedRevision: int = Query(ge=1, le=9007199254740991)):
+    state = request.app.state
+    await run_in_threadpool(state.drafts.delete, draft_id, expectedRevision)
+    state.qualification_jobs.discard_draft(draft_id)
+    state.resize_jobs.discard_draft(draft_id)
+    return Response(status_code=204)
 
 
 @router.post("/{draft_id}/actions")

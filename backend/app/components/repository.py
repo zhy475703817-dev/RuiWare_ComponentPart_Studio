@@ -101,6 +101,18 @@ class DraftRepository:
             document = self._read(connection, draft_id)
             return self._envelope(connection, draft_id, document, after_revision)
 
+    def delete(self, draft_id: str, expected_revision: int) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            document = self._read(connection, draft_id)
+            if document.revision != expected_revision:
+                raise ComponentError(409, "REVISION_CONFLICT")
+            # Publication snapshots and their packaged attachments are independent.
+            for table in ("component_draft_changes", "component_draft_evidence", "component_resize_history",
+                          "component_resize_failures", "component_qualification_configs", "component_qualifications"):
+                connection.execute(f"DELETE FROM {table} WHERE draft_id = ?", (draft_id,))
+            connection.execute("DELETE FROM component_drafts WHERE id = ?", (draft_id,))
+
     def list_publications(self) -> dict:
         with closing(self._connect()) as connection:
             rows = connection.execute("SELECT metadata FROM component_publications ORDER BY rowid DESC").fetchall()
@@ -330,6 +342,8 @@ class DraftRepository:
         if error.get("code") not in ("RESIZE_NO_SOLUTION", "RESIZE_INTERFACE_MISSING", "RESIZE_CONTACT_LOST"): return
         with closing(self._connect()) as connection, connection:
             connection.execute("DELETE FROM component_resize_failures WHERE draft_id=? AND revision<>?", (draft_id, revision))
+            if not connection.execute("SELECT 1 FROM component_drafts WHERE id=?", (draft_id,)).fetchone():
+                return
             connection.execute("INSERT OR REPLACE INTO component_resize_failures VALUES (?, ?, ?, ?, ?)",
                                (draft_id, revision, design_hash, digest(dimensions), json.dumps(error, ensure_ascii=False)))
             connection.execute("DELETE FROM component_resize_failures WHERE rowid IN (SELECT rowid FROM component_resize_failures WHERE draft_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 32)", (draft_id,))

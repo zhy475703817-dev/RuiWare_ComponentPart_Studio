@@ -24,6 +24,7 @@ import { QualificationPanel } from "../stages/QualificationPanel";
 import { GeometryResizePanel } from "../stages/GeometryResizePanel";
 import "../styles/geometry-resize.css";
 import { AgentChanges } from "./AgentChanges";
+import { DeleteDraftButton } from "./DeleteDraftButton";
 import { STAGES } from "./stages";
 import { compatibleMemberIds } from "../domain/interfaceCompatibility";
 import { hasInterfaceSelection, sameInterfaceSelection, supportsInterfacePreview } from "../domain/interfaceGeometry";
@@ -148,18 +149,24 @@ export function App() {
     }
   }
 
-  return <WorkspaceLayout stage={stage} onStageChange={workspace.setStage} stageAccess={workspace.stageAccess} onNew={workspace.newDraft} onExport={workspace.exportDraft} componentName={document.definition.name} componentCode={document.definition.code} message={workspace.message} revision={document.revision}
+  const empty = workspace.shared.status === "empty";
+  const draftActionsDisabled = (!workspace.editable && !empty) || resize.applying;
+  const draftPlaceholder = workspace.shared.status === "loading" ? "正在读取组件…"
+    : workspace.shared.items.length ? "请选择组件" : empty ? "暂无组件草稿" : "组件读取失败";
+  return <WorkspaceLayout stage={stage} onStageChange={workspace.setStage} stageAccess={workspace.stageAccess} onNew={workspace.newDraft} onExport={workspace.exportDraft} componentName={document.definition.name} componentCode={document.definition.code} message={workspace.message} revision={workspace.shared.draftId ? document.revision : null}
     definitionContent={<>
       <header className="definition-heading"><h1>组件定义</h1><p>完善组件基本信息、设计说明与初步要求。</p></header>
       <div className="definition-toolbar">
-        <label>选择组件<select value={workspace.shared.draftId || ""} disabled={!workspace.editable || resize.applying} onChange={event => { void workspace.selectDraft(event.target.value); }}>
-          {!workspace.shared.draftId && <option value="">正在读取组件…</option>}
+        <label>选择组件<select value={workspace.shared.draftId || ""} disabled={draftActionsDisabled || !workspace.shared.items.length} onChange={event => { void workspace.selectDraft(event.target.value); }}>
+          {!workspace.shared.draftId && <option value="" disabled>{draftPlaceholder}</option>}
+          {workspace.shared.draftId && !workspace.shared.items.some(item => item.draftId === workspace.shared.draftId) && <option value={workspace.shared.draftId}>{document.definition.name || "未命名组件"} · {document.definition.code || "未编码"}</option>}
           {workspace.shared.items.map(item => <option key={item.draftId} value={item.draftId}>{item.name || "未命名组件"} · {item.code || "未编码"}</option>)}
         </select></label>
-        <button type="button" className="ghost" disabled={!workspace.editable || resize.applying} onClick={() => { void workspace.newDraft(); }}><Plus size={15}/>新增组件</button>
+        <button type="button" className="ghost" disabled={draftActionsDisabled} onClick={() => { void workspace.newDraft(); }}><Plus size={15}/>新增组件</button>
+        <DeleteDraftButton shared={workspace.shared} disabled={draftActionsDisabled} onConfirm={workspace.deleteDraft}/>
       </div>
       {draftRecovery}
-      <section className="inspector-section" aria-label="组件定义信息">
+      {workspace.shared.draftId && <section className="inspector-section" aria-label="组件定义信息">
         <div className="recipe-picker"><label htmlFor="component-recipe">组件模板{document.assemblyPlan ? "（必选）" : ""}</label>
           <select id="component-recipe" value={document.assemblyPlan?.recipeId ?? ""} disabled={!workspace.editable || members.length > 0 || !workspace.recipes.length} onChange={event => {
             const recipeId = event.target.value as "beam" | "upright-frame";
@@ -170,7 +177,7 @@ export function App() {
         </div>
         <fieldset className="stage-fields" disabled={!workspace.editable || resize.applying}>{renderStage()}</fieldset>
         <div className="definition-next"><span>{workspace.stageAccess("assembly").reason || "填写内容自动保存，可随时返回完善。"}</span><button type="button" className="primary" disabled={!workspace.editable || resize.applying || !workspace.stageAccess("assembly").allowed} onClick={() => workspace.setStage("assembly")}>进入装配阶段</button></div>
-      </section>
+      </section>}
     </>}
     library={<>
       {document.assemblyPlan && recipe && stage === "assembly" ? <section className="inspector-section"><h3>{recipe.label}</h3><p>请在右侧按预设位置选择零件，展开模板可查看尺寸规格。</p><p className="hint">{workspace.adding ? "正在校验并建立装配成员…" : "点击零件模板可在中间预览模型。"}</p></section> : <PublishedTemplateLibrary onPreview={workspace.setPreviewTemplate} onAdd={workspace.addPublishedTemplate} onDragTemplate={setDragTemplate} memberPublicationIds={members.map(member => member.template.publicationId)} selectionResetToken={workspace.selectionResetToken} refreshToken={workspace.libraryRefreshToken} addDisabled={!workspace.editable || resizeBusy || Boolean(document.assemblyPlan)}/>}

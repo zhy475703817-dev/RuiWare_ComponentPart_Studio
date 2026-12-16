@@ -6,7 +6,23 @@
 .definition-heading p{margin:0;color:#71808a;font-size:13px;line-height:1.7}
 .definition-workspace>.inspector-section{max-width:1100px;margin:auto;padding:26px 30px;background:#fff;border:1px solid #dce3e7;border-radius:8px}
 .definition-toolbar{display:flex;align-items:flex-end;gap:12px;max-width:1100px;margin:0 auto 16px}
-.definition-toolbar label{display:block;flex:1;max-width:520px;margin:0;color:#65737d;font-size:13px}
+.definition-toolbar label{display:block;flex:1;min-width:0;max-width:520px;margin:0;color:#65737d;font-size:13px}
+.definition-toolbar .delete-draft{color:#a33b2c;border-color:#e5c3be}
+.definition-toolbar .delete-draft:hover:enabled{background:#fff2f0;border-color:#ca8378}
+.delete-draft-dialog{width:min(380px,calc(100vw - 32px));padding:0;border:0;border-radius:10px;color:#263541;background:#fff;box-shadow:0 18px 60px #17232e40}
+.delete-draft-dialog::backdrop{background:#17232e66}
+.delete-draft-dialog>div{padding:20px 22px}
+.delete-draft-dialog header,.delete-draft-dialog h2,.delete-draft-dialog footer{display:flex;align-items:center;gap:9px}
+.delete-draft-dialog header{justify-content:space-between;margin-bottom:16px}
+.delete-draft-dialog h2{margin:0;font-size:17px}
+.delete-draft-dialog h2 svg,.delete-draft-dialog [role=alert]{color:#ad392c}
+.delete-draft-dialog strong{display:block;overflow-wrap:anywhere;line-height:1.6}
+.delete-draft-dialog p{font-size:13px;line-height:1.7;color:#60717e;margin:6px 0 0}
+.delete-draft-dialog footer{justify-content:flex-end;margin-top:20px}
+.delete-draft-dialog footer button{min-width:74px;min-height:36px}
+.delete-draft-dialog .primary{background:#b63c30}
+.delete-draft-dialog .primary:hover:enabled{background:#9f3026}
+@media(max-width:600px){.definition-toolbar{flex-wrap:wrap}.definition-toolbar label{flex-basis:100%}}
 .definition-toolbar select{display:block;width:100%;height:38px;margin-top:5px;padding:8px;border:1px solid #d4dce1;border-radius:4px;background:#fff;color:#263541;font:inherit}
 .definition-code-hint,.definition-code-error{display:block;margin-top:5px;color:#71808a;font-size:11px;line-height:1.5}
 .definition-code-error{color:#a34f3d}

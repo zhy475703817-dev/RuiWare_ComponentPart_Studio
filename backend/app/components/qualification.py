@@ -26,7 +26,19 @@ class QualificationJobs:
 
     def notify(self, draft_id):
         if not self.closed:
-            self.loop.call_soon_threadsafe(self.queue, draft_id, False, self.debounce)
+            self.loop.call_soon_threadsafe(self._queue_changed, draft_id)
+
+    def _queue_changed(self, draft_id):
+        try:
+            self.queue(draft_id, False, self.debounce)
+        except ComponentError as error:
+            if error.code != "DRAFT_NOT_FOUND":
+                raise
+
+    def discard_draft(self, draft_id):
+        job = self.jobs.pop(draft_id, None)
+        if job:
+            job["cancelled"] = True
 
     def queue(self, draft_id, retry=False, delay=0, *, expected_revision=None):
         document = self.repository.get(draft_id)["document"]

@@ -234,6 +234,13 @@ class ResizeJobs:
         for task in list(self.resource_tasks.values()): task.cancel()
         await asyncio.gather(*list(self.resource_tasks.values()), return_exceptions=True)
 
+    @serialized
+    def discard_draft(self, draft_id):
+        for job_id, job in list(self.jobs.items()):
+            if job["draftId"] == draft_id:
+                job["cancelled"] = True
+                del self.jobs[job_id]
+
     def get(self, draft_id, job_id):
         job = self.jobs.get(job_id)
         if job is None:
