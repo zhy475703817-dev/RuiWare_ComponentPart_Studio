@@ -1,0 +1,12 @@
+.upright-frame nav { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.upright-frame nav button { padding: 6px 9px; font-size: 12px; }
+.upright-frame nav button.active { background: #165c73; color: white; }
+.upright-frame fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.upright-frame label { display: flex; flex-direction: column; gap: 5px; margin: 10px 0; }
+.upright-frame label:has(input[type=checkbox]) { flex-direction: row; }
+.upright-frame select, .upright-frame input:not([type=checkbox]) { width: 100%; min-width: 0; padding: 7px; border: 1px solid #cbd4da; border-radius: 5px; }
+.upright-frame details { border: 1px solid #dfe5e8; border-radius: 6px; padding: 9px; margin: 10px 0; }
+.upright-frame summary { cursor: pointer; }
+.upright-frame p, .upright-frame small { font-size: 12px; line-height: 1.6; }
+.upright-frame [role=alert] { color: #ad382b; }
+.upright-frame .action-row { display: flex; gap: 7px; flex-wrap: wrap; margin: 12px 0; }

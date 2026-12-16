@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, events, useThree } from "@react-three/fiber";
+import type { EventManager, RootStore } from "@react-three/fiber";
 import { Grid, Line, TransformControls } from "@react-three/drei";
 import { AlertTriangle, Boxes, Copy, Eye, LocateFixed, Move3d, Rotate3d, RotateCcw, Trash2 } from "lucide-react";
 import { BufferAttribute, BufferGeometry, DoubleSide } from "three";
@@ -21,6 +22,12 @@ import { rotationDelta, transformSelection } from "./selectionGeometry";
 
 const ManagedSelection = createContext(false);
 const GhostPreview = createContext(false);
+
+// Hole overlays are deliberately visible through solids; their hit order must
+// agree with that visibility, otherwise a back face consumes the click first.
+function viewportEvents(state: RootStore): EventManager<HTMLElement> {
+  return { ...events(state), filter: items => items.sort((a, b) => Number(Boolean(b.object.userData.frameHole)) - Number(Boolean(a.object.userData.frameHole))) };
+}
 
 type VisualMember = ComponentMember & { sourceMemberId?: string; patternInstance?: boolean };
 const INTERFACE_HIGHLIGHT_COLOR = "#12b8d4";
@@ -265,8 +272,8 @@ function PreviewScene({ editing, onRectangle, ghost, hoveredMemberIds, members, 
 
 const GeometryPreviewReadOnly = createContext(false);
 
-type Props = Partial<ViewportEditing> & { readOnly?: boolean; onToggleGroup?: () => void; onCopySelection?: () => void; onStartPaste?: () => void; onCancelPaste?: () => void; onRemoveSelection?: () => void; undoCount?: number; onUndoModel?: () => void; undoDisabled?: boolean; members: ComponentMember[]; parameters?: ComponentParameter[]; bindings?: ParameterBinding[]; patterns?: ComponentPattern[]; mateCount: number; previewTemplate: PublishedTemplate | null; onShowAssembly?: () => void; selectedMemberId?: string | null; selectedInterface?: InterfaceSelection | null; selectedInterfaceResolved?: ResolvedPartInterface[]; panelSelectionToken?: number; compatibleMemberIds?: ReadonlySet<string>; onSelectMember?: (id: string | null) => void; onHoverMember?: (id: string | null) => void; onTransformMember?: (id: string, position: Vector3, rotation: Vector3) => void; onSetPlanarMovement?: (id: string, enabled: boolean) => void; onGroundMember?: (id: string) => void; onCopyMember?: (id: string) => void; onRemoveMember?: (id: string) => void; onDropTemplate?: () => void; cameraStorageKey?: string };
-export function ComponentViewport({ readOnly = false, selectedMemberIds, groups, onSelectMembers, onTransformMembers, onDuplicateMembers, onEnterComponent, pasteMembers, pasteAnchor, onPasteAt, onToggleGroup, onCopySelection, onStartPaste, onCancelPaste, onRemoveSelection, undoCount = 0, onUndoModel, undoDisabled = false, members, parameters = [], bindings = [], patterns = [], mateCount, previewTemplate, onShowAssembly, selectedMemberId = null, selectedInterface = null, selectedInterfaceResolved, panelSelectionToken = 0, compatibleMemberIds, onSelectMember = () => undefined, onHoverMember, onTransformMember = () => undefined, onSetPlanarMovement, onGroundMember, onCopyMember = () => undefined, onRemoveMember = () => undefined, onDropTemplate = () => undefined, cameraStorageKey = DEFAULT_CAMERA_STORAGE_KEY }: Props) {
+type Props = Partial<ViewportEditing> & { overlay?: ReactNode; readOnly?: boolean; onToggleGroup?: () => void; onCopySelection?: () => void; onStartPaste?: () => void; onCancelPaste?: () => void; onRemoveSelection?: () => void; undoCount?: number; onUndoModel?: () => void; undoDisabled?: boolean; members: ComponentMember[]; parameters?: ComponentParameter[]; bindings?: ParameterBinding[]; patterns?: ComponentPattern[]; mateCount: number; previewTemplate: PublishedTemplate | null; onShowAssembly?: () => void; selectedMemberId?: string | null; selectedInterface?: InterfaceSelection | null; selectedInterfaceResolved?: ResolvedPartInterface[]; panelSelectionToken?: number; compatibleMemberIds?: ReadonlySet<string>; onSelectMember?: (id: string | null) => void; onHoverMember?: (id: string | null) => void; onTransformMember?: (id: string, position: Vector3, rotation: Vector3) => void; onSetPlanarMovement?: (id: string, enabled: boolean) => void; onGroundMember?: (id: string) => void; onCopyMember?: (id: string) => void; onRemoveMember?: (id: string) => void; onDropTemplate?: () => void; cameraStorageKey?: string };
+export function ComponentViewport({ overlay, readOnly = false, selectedMemberIds, groups, onSelectMembers, onTransformMembers, onDuplicateMembers, onEnterComponent, pasteMembers, pasteAnchor, onPasteAt, onToggleGroup, onCopySelection, onStartPaste, onCancelPaste, onRemoveSelection, undoCount = 0, onUndoModel, undoDisabled = false, members, parameters = [], bindings = [], patterns = [], mateCount, previewTemplate, onShowAssembly, selectedMemberId = null, selectedInterface = null, selectedInterfaceResolved, panelSelectionToken = 0, compatibleMemberIds, onSelectMember = () => undefined, onHoverMember, onTransformMember = () => undefined, onSetPlanarMovement, onGroundMember, onCopyMember = () => undefined, onRemoveMember = () => undefined, onDropTemplate = () => undefined, cameraStorageKey = DEFAULT_CAMERA_STORAGE_KEY }: Props) {
   const isPreview = previewTemplate !== null;
   const [rectangle, setRectangle] = useState<SelectionRectangle | null>(null);
   const editing: ViewportEditing | undefined = !readOnly && !isPreview && onSelectMembers && onTransformMembers ? { selectedMemberIds: selectedMemberIds ?? (selectedMemberId ? [selectedMemberId] : []), groups, onSelectMembers, onTransformMembers, onDuplicateMembers, onEnterComponent, pasteMembers, pasteAnchor, onPasteAt } : undefined;
@@ -436,7 +443,7 @@ export function ComponentViewport({ readOnly = false, selectedMemberIds, groups,
     </div>}
     {(isPreview || !selectedMember) && <div className="viewport-transform-placeholder">{isPreview ? "模板预览 · 选择当前组件后可编辑构件" : "选择零部件或组件，精确设置位置和旋转角度"}<span>世界坐标 · mm / °</span></div>}
     <div className="viewport-scene" ref={sceneRef}>
-      <GeometryPreviewReadOnly.Provider value={readOnly}><ManagedSelection.Provider value={Boolean(editing)}><ModelStatusRegistry.Provider value={registerModelStatus}><Canvas camera={{ position: [7, 5, 7], up: [0, 0, 1], fov: 42 }} onPointerMissed={editing ? undefined : clearSelection}>
+      <GeometryPreviewReadOnly.Provider value={readOnly}><ManagedSelection.Provider value={Boolean(editing)}><ModelStatusRegistry.Provider value={registerModelStatus}><Canvas events={viewportEvents} camera={{ position: [7, 5, 7], up: [0, 0, 1], fov: 42 }} onPointerMissed={editing ? undefined : clearSelection}>
         <color attach="background" args={["#f5f7f9"]}/><ambientLight intensity={1.8}/><directionalLight position={[4, 6, 5]} intensity={2}/>
         <PreviewScene editing={editing} onRectangle={setRectangle} hoveredMemberIds={hoveredMemberIds} ghost={(offset, explicitMembers) => {
           const previewMembers = explicitMembers ? resolveComponentComposition({ assembly: { members: explicitMembers, mates: [] }, parameters, bindings, patterns }, Object.fromEntries(parameters.map(parameter => [parameter.id, parameter.value]))) : pasteMembers ?? [];
@@ -446,6 +453,7 @@ export function ComponentViewport({ readOnly = false, selectedMemberIds, groups,
           panelSelectionToken={panelSelectionToken} compatibleMemberIds={compatibleMemberIds} onSelectMember={onSelectMember} onHoverMember={hoverHandler}
           onPointerSelect={handlePointerSelect} onPointerHover={handlePointerHover} onPointerHoverEnd={handlePointerHoverEnd}
           onScreenSelection={handleScreenSelection} onTransformMember={onTransformMember} onTransformPreview={handleTransformPreview} onDragStateChange={dragging => { transformDragging.current = dragging; if (!dragging) setTransformReadout(null); }} transformMode={transformMode} planarMove={planarMove} geometry={loaded?.geometry || null} cameraResetToken={cameraResetToken} cameraStorageKey={cameraStorageKey}/>
+        {overlay}
       </Canvas></ModelStatusRegistry.Provider></ManagedSelection.Provider></GeometryPreviewReadOnly.Provider>
       {!readOnly && rectangle && <div className={`viewport-selection-rectangle ${rectangle.crossing ? "crossing" : "window"}`} data-testid="selection-rectangle" style={{ left: rectangle.left, top: rectangle.top, width: rectangle.right - rectangle.left, height: rectangle.bottom - rectangle.top }}/>}
       {!readOnly && pasteMembers && <div className="viewport-paste-hint" role="status">移动鼠标定位副本 · 单击放置 · Esc取消</div>}

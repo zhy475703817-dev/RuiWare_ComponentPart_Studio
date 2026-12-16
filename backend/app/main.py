@@ -98,6 +98,8 @@ def create_app(
     app.include_router(reconstruction_router)
     app.include_router(draft_router)
     app.include_router(selection_router)
+    from .components.upright_frame_service import router as upright_frame_router
+    app.include_router(upright_frame_router)
     app.include_router(resize_router)
     app.include_router(qualification_router)
     app.include_router(publication_router)

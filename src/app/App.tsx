@@ -1,5 +1,5 @@
 import { Copy, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PublishedTemplateLibrary } from "../library/PublishedTemplateLibrary";
 import type { PublishedTemplate } from "../library/publishedLibrary";
 import type { InterfaceSelection, ResolvedPartInterface } from "../domain/component";
@@ -7,6 +7,9 @@ import { ComponentViewport } from "../viewport/ComponentViewport";
 import { DefinitionStage } from "../stages/DefinitionStage";
 import { AssemblyStage } from "../stages/AssemblyStage";
 import { ComponentPartSelection } from "../stages/ComponentPartSelection";
+import { UprightFrameWizard } from "../stages/UprightFrameWizard";
+import { FrameOverlay } from "../viewport/FrameOverlay";
+import type { FrameHole, FramePreview, FrameSummary } from "../domain/uprightFrame";
 import { InterfacesStage } from "../stages/InterfacesStage";
 import { ParametersStage } from "../stages/ParametersStage";
 import { HardwareSummary } from "../stages/HardwareSummary";
@@ -37,12 +40,22 @@ export function App() {
   const [interfacePreview, setInterfacePreview] = useState<{ selection: InterfaceSelection; status: "loading" | "ready" | "error"; resolvedInterfaces?: ResolvedPartInterface[] } | undefined>();
   const interfacePreviewAbort = useRef<AbortController | null>(null);
   const workspace = useComponentWorkspace();
+  const [framePreview, setFramePreview] = useState<FramePreview | null>(null);
+  const [frameSummary, setFrameSummary] = useState<FrameSummary | null>(null);
+  const [frameHole, setFrameHole] = useState<FrameHole | null>(null);
+  const showFramePreview = useCallback((value: FramePreview | null) => {
+    setFramePreview(value); if (value) setFrameSummary(value.summary);
+  }, []);
   const { document, dispatch, stage, checks } = workspace;
   const { members, mates } = document.assembly;
   const recipe = workspace.recipes.find(item => item.id === document.assemblyPlan?.recipeId);
   const resize = useGeometryResize(workspace.shared.draftId, document, workspace.editable && !workspace.shared.dirty, workspace.reloadDraft);
   const qualification = useQualification(workspace.shared.draftId, document.revision, workspace.editable && !workspace.shared.dirty && members.length > 0, workspace.reloadDraft);
-  const visibleDocument = stage === "parameters" && resize.preview ? resize.preview : document;
+  const visibleDocument = framePreview?.document ?? (stage === "parameters" && resize.preview ? resize.preview : document);
+  const frameInstance = members.find(m => m.id === workspace.selectedMemberId && m.instanceDocument?.uprightFrame);
+  const frameWizard = <UprightFrameWizard key={`${workspace.shared.draftId}:${frameInstance?.id ?? 'root'}`} draftId={workspace.shared.draftId} document={document}
+    disabled={!workspace.editable || workspace.shared.dirty} onPreview={showFramePreview} onSaved={workspace.reloadDraft}
+    selectedHole={frameHole} instanceId={document.uprightFrame ? undefined : frameInstance?.id} onNext={() => workspace.setStage('interfaces')}/>;
   const geometryPreview = stage === "parameters" && Boolean(resize.preview);
   const resizeBusy = geometryPreview || resize.applying;
   const changedMemberIds = new Set([
@@ -111,7 +124,8 @@ export function App() {
   function renderStage() {
     switch (stage) {
       case "definition": return <DefinitionStage onEvidenceUploaded={workspace.onEvidenceUploaded} definition={document.definition} codeUnique={componentCodeUnique} draftId={workspace.shared.draftId} onChange={patch => dispatch({ type: "definition.patch", patch })}/>;
-      case "assembly": return <>{document.assemblyPlan && recipe && <ComponentPartSelection key={`${workspace.shared.draftId}:${recipe.id}`} recipe={recipe} plan={document.assemblyPlan}
+      case "assembly": if (recipe?.id === "upright-frame" || document.uprightFrame || frameInstance) return frameWizard;
+        return <>{document.assemblyPlan && recipe && <ComponentPartSelection key={`${workspace.shared.draftId}:${recipe.id}`} recipe={recipe} plan={document.assemblyPlan}
         disabled={!workspace.editable || resizeBusy} dirty={workspace.shared.dirty} confirming={workspace.adding}
         onSelect={(positionId, selection) => dispatch({ type: "assemblyPlan.selection.set", positionId, selection })}
         onConfirm={() => { void workspace.confirmPartSelection(); }} onNext={() => workspace.setStage("interfaces")} onPreview={workspace.setPreviewTemplate}/>}
@@ -124,8 +138,10 @@ export function App() {
           if (patch.position || patch.rotation) workspace.transformMember(member.id, patch.position || member.position, patch.rotation || member.rotation);
           else dispatch({ type: "member.patch", id: member.id, patch });
         }}/>}</>;
-      case "interfaces": return <InterfacesStage document={document} members={members} ports={document.ports} slots={document.slots} mates={mates} interfaceTypes={document.interfaceTypes ?? []} selectedInterface={selectedInterface} interfacePreview={interfacePreview} editable={workspace.editable} onSelectInterface={selectInterface} onConnect={workspace.connectInterfaces} onRemoveConnection={workspace.removeConnection} onSetInterfaceExposure={workspace.setInterfaceExposure} onSetInterfaceType={workspace.setInterfaceType} onSetInterfaceConnectableTypes={workspace.setInterfaceConnectableTypes} onSetInterfaceHardware={(memberId, interfaceId, hardware) => dispatch({ type: "interface.hardware.set", memberId, interfaceId, hardware })} onRenamePort={workspace.renamePort} onAddSlot={workspace.addSlot} onPatchSlot={workspace.patchSlot} onRemoveSlot={workspace.removeSlot}/>;
-      case "parameters": return <ParametersStage hardwarePanel={<HardwareSummary inline document={document}/>} geometryReadOnly={Boolean(document.geometryDesign) || resizeBusy} geometryPanel={<GeometryResizePanel resize={resize} document={document} draftId={workspace.shared.draftId}/>} parameters={document.parameters} bindings={document.bindings} patterns={document.patterns} rules={document.rules} members={members} definitionName={document.definition.name} definitionCode={document.definition.code} onChange={(id, value) => dispatch({ type: "parameter.value", id, value })} onBindingChange={(id, binding) => dispatch({ type: "binding.set", id, binding })} onAddParameter={parameter => dispatch({ type: "parameter.add", parameter })} onRemoveParameter={id => dispatch({ type: "parameter.remove", id })} onAddPattern={pattern => dispatch({ type: "pattern.add", pattern })} onRemovePattern={id => dispatch({ type: "pattern.remove", id })} onAddRule={rule => dispatch({ type: "rule.add", rule })} onRemoveRule={id => dispatch({ type: "rule.remove", id })}/>;
+      case "interfaces": if (document.uprightFrame) return frameWizard;
+        return <InterfacesStage document={document} members={members} ports={document.ports} slots={document.slots} mates={mates} interfaceTypes={document.interfaceTypes ?? []} selectedInterface={selectedInterface} interfacePreview={interfacePreview} editable={workspace.editable} onSelectInterface={selectInterface} onConnect={workspace.connectInterfaces} onRemoveConnection={workspace.removeConnection} onSetInterfaceExposure={workspace.setInterfaceExposure} onSetInterfaceType={workspace.setInterfaceType} onSetInterfaceConnectableTypes={workspace.setInterfaceConnectableTypes} onSetInterfaceHardware={(memberId, interfaceId, hardware) => dispatch({ type: "interface.hardware.set", memberId, interfaceId, hardware })} onRenamePort={workspace.renamePort} onAddSlot={workspace.addSlot} onPatchSlot={workspace.patchSlot} onRemoveSlot={workspace.removeSlot}/>;
+      case "parameters": if (document.uprightFrame || frameInstance) return frameWizard;
+        return <ParametersStage hardwarePanel={<HardwareSummary inline document={document}/>} geometryReadOnly={Boolean(document.geometryDesign) || resizeBusy} geometryPanel={<GeometryResizePanel resize={resize} document={document} draftId={workspace.shared.draftId}/>} parameters={document.parameters} bindings={document.bindings} patterns={document.patterns} rules={document.rules} members={members} definitionName={document.definition.name} definitionCode={document.definition.code} onChange={(id, value) => dispatch({ type: "parameter.value", id, value })} onBindingChange={(id, binding) => dispatch({ type: "binding.set", id, binding })} onAddParameter={parameter => dispatch({ type: "parameter.add", parameter })} onRemoveParameter={id => dispatch({ type: "parameter.remove", id })} onAddPattern={pattern => dispatch({ type: "pattern.add", pattern })} onRemovePattern={id => dispatch({ type: "pattern.remove", id })} onAddRule={rule => dispatch({ type: "rule.add", rule })} onRemoveRule={id => dispatch({ type: "rule.remove", id })}/>;
       case "rules": return <RulesStage rules={document.rules} onChange={(id, expression) => dispatch({ type: "rule.expression", id, expression })}/>;
       case "validation": return <ValidationStage checks={checks} revision={document.revision} onValidate={() => workspace.setMessage(checks.some(check => check.status === "fail") ? "基础数据检查未通过，请处理失败项" : "基础数据检查通过；尺寸联动结果见自动制作验收，工程规则执行仍待接入")}/>;
       case "publish": return <PublishStage checks={checks} revision={document.revision} onExport={workspace.exportDraft} onPublish={workspace.publishDraft} publishing={workspace.publishing} deliveryReady={qualification.deliveryReady}/>;
@@ -166,7 +182,8 @@ export function App() {
         <button className="member-remove" disabled={resizeBusy || !workspace.editable} onClick={() => workspace.removeMember(member.id)} aria-label={`删除成员 ${member.role}`}><Trash2 size={14}/></button></>}
       </div>)}
     </>}
-    viewport={<ComponentViewport readOnly={resizeBusy}
+    viewport={<ComponentViewport readOnly={resizeBusy || Boolean(document.uprightFrame) || Boolean(framePreview)}
+      overlay={frameSummary && visibleDocument.uprightFrame ? <FrameOverlay summary={frameSummary} plan={visibleDocument.uprightFrame} onPick={setFrameHole}/> : undefined}
       members={visibleDocument.assembly.members}
       groups={visibleDocument.assembly.groups ?? []}
        parameters={visibleDocument.parameters}
@@ -213,7 +230,7 @@ export function App() {
       {stage !== "definition" && draftRecovery}
       {stage === "definition" ? null : <>
         <AgentChanges shared={workspace.shared} onDismiss={workspace.dismissAgentChanges}/>
-        <section className="inspector-section" aria-label="当前阶段面板"><h3>当前阶段 · {STAGES.find(item => item.id === stage)?.label}</h3><fieldset className="stage-fields" disabled={!workspace.editable || resize.applying}>{renderStage()}{["parameters", "validation", "publish"].includes(stage) && <QualificationPanel qualification={qualification}/>}</fieldset>{stage !== "validation" && stage !== "publish" && <div className="next-hint" role="status">{workspace.message}</div>}</section>
+        <section className="inspector-section" aria-label="当前阶段面板"><h3>当前阶段 · {STAGES.find(item => item.id === stage)?.label}</h3><fieldset className="stage-fields" disabled={!workspace.editable || resize.applying}>{renderStage()}{["parameters", "validation", "publish"].includes(stage) && <QualificationPanel qualification={qualification} frameControlled={Boolean(document.uprightFrame)}/>}</fieldset>{stage !== "validation" && stage !== "publish" && <div className="next-hint" role="status">{workspace.message}</div>}</section>
         <section className="inspector-section"><h3>数据摘要</h3><div className="stats"><div><b>{members.length}</b><span>成员</span></div><div><b>{mates.length}</b><span>内部连接</span></div><div><b>{document.ports.length}</b><span>组件接口</span></div></div></section>
       </>}
     </>}

@@ -464,6 +464,66 @@ class AssemblyPlan(ComponentModel):
     confirmedSelectionHash: str | None = None
 
 
+class FramePart(ComponentModel):
+    selection: PositionSelection
+    lengthParameterId: str
+    riseParameterId: str | None = None
+    startInterfaceId: str = ''
+    endInterfaceId: str = ''
+
+
+class FrameBrace(ComponentModel):
+    kind: Literal['horizontal', 'diagonal']
+    left: Annotated[int, Field(ge=0, le=9999)]
+    right: Annotated[int, Field(ge=0, le=9999)]
+
+
+class FrameSection(ComponentModel):
+    horizontal: FramePart | None = None
+    diagonal: FramePart | None = None
+    braces: list[FrameBrace] = Field(default_factory=list, max_length=100)
+
+
+class FramePort(ComponentModel):
+    side: Literal['left', 'right']
+    index: Annotated[int, Field(ge=0, le=9999)]
+    anchor: Literal['bottom', 'top'] = 'bottom'
+
+
+class UprightFrame(ComponentModel):
+    version: Literal[1] = 1
+    step: Literal['columns', 'bottom', 'regular', 'top', 'ports', 'complete'] = 'columns'
+    column: FramePart
+    holeSeries: str
+    facingAxis: Literal['x', '-x', 'y', '-y'] = 'x'
+    widthBasis: Literal['outer', 'inner', 'center'] = 'outer'
+    width: Number = Field(gt=0)
+    widthMin: Number = Field(gt=0)
+    widthMax: Number = Field(gt=0)
+    height: Number = Field(gt=0)
+    heightMin: Number = Field(gt=0)
+    heightMax: Number = Field(gt=0)
+    bottomHoles: Annotated[int, Field(ge=0, le=9999)] = 0
+    topHoles: Annotated[int, Field(ge=0, le=9999)] = 0
+    span: Annotated[int, Field(ge=1, le=9999)] = 4
+    firstOffset: Annotated[int, Field(ge=0, le=9999)] = 0
+    firstSide: Literal['left', 'right'] = 'left'
+    direction: Literal['alternate', 'same'] = 'alternate'
+    horizontalEvery: Literal[0, 1, 2] = 1
+    bottom: FrameSection = Field(default_factory=FrameSection)
+    regular: FrameSection = Field(default_factory=FrameSection)
+    top: FrameSection = Field(default_factory=FrameSection)
+    ports: list[FramePort] = Field(default_factory=list, max_length=1000)
+
+    @model_validator(mode='after')
+    def ranges(self):
+        if self.widthMin > self.widthMax or self.heightMin > self.heightMax:
+            raise ValueError('尺寸下限不能大于上限。')
+        if len({(p.side, p.anchor, p.index) for p in self.ports}) != len(self.ports):
+            raise ValueError('对外接口重复。')
+        return self
+
+
 class ComponentDocument(ComponentModel):
     schemaVersion: Literal["component-1.0", "component-1.1"]
     templateKind: Literal["component"]
@@ -482,6 +542,7 @@ class ComponentDocument(ComponentModel):
     rules: list[ComponentRule]
     geometryDesign: GeometryDesign | None = None
     assemblyPlan: AssemblyPlan | None = None
+    uprightFrame: UprightFrame | None = None
 
     @model_serializer(mode="wrap")
     def preserve_legacy_geometry(self, handler):
@@ -490,6 +551,8 @@ class ComponentDocument(ComponentModel):
             data.pop("geometryDesign", None)
         if "assemblyPlan" not in self.model_fields_set:
             data.pop("assemblyPlan", None)
+        if "uprightFrame" not in self.model_fields_set:
+            data.pop("uprightFrame", None)
         return data
 
     @model_validator(mode="after")
