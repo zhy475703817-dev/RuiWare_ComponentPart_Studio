@@ -26,6 +26,11 @@ class DraftEvidenceExportTests(unittest.TestCase):
         })
         self.revision = draft["document"]["revision"]
 
+    def test_direct_delete_cannot_remove_referenced_attachment(self):
+        with self.assertRaisesRegex(ComponentError, 'EVIDENCE_IN_USE'):
+            self.drafts.delete_evidence(self.draft_id, self.evidence_id)
+        self.assertEqual(self.drafts.get_evidence(self.draft_id, self.evidence_id)['content'], b'abc')
+
     def test_export_retains_original_bytes_when_an_edit_removes_attachment(self):
         read = self.drafts._read
 
@@ -43,8 +48,16 @@ class DraftEvidenceExportTests(unittest.TestCase):
         self.assertEqual(exported["stages"]["definition"]["evidenceFiles"][0]["dataUrl"], "data:text/plain;base64,YWJj")
         self.assertEqual(self.drafts.get(self.draft_id)["document"]["definition"]["evidenceFiles"], [])
 
+    def test_in_use_upload_is_idempotent_but_cannot_replace_bytes(self):
+        self.writer.save_evidence(self.draft_id, self.evidence_id, 'note.txt', 'text/plain', b'abc')
+        with self.assertRaisesRegex(ComponentError, 'EVIDENCE_IN_USE'):
+            self.writer.save_evidence(self.draft_id, self.evidence_id, 'note.txt', 'text/plain', b'xyz')
+        self.assertEqual(self.drafts.get_evidence(self.draft_id, self.evidence_id)['content'], b'abc')
+
     def test_export_rejects_replaced_content_with_same_size(self):
-        self.writer.save_evidence(self.draft_id, self.evidence_id, "note.txt", "text/plain", b"xyz")
+        # Simulate damaged storage; the public upload path now rejects replacement.
+        with closing(self.writer._connect()) as db, db:
+            db.execute('UPDATE component_draft_evidence SET content=? WHERE draft_id=? AND id=?', (b'xyz', self.draft_id, self.evidence_id))
 
         with self.assertRaises(ComponentError) as caught:
             self.drafts.export(self.draft_id)

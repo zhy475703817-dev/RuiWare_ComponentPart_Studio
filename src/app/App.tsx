@@ -54,7 +54,7 @@ export function App() {
   const qualification = useQualification(workspace.shared.draftId, document.revision, workspace.editable && !workspace.shared.dirty && members.length > 0, workspace.reloadDraft);
   const visibleDocument = framePreview?.document ?? (stage === "parameters" && resize.preview ? resize.preview : document);
   const frameInstance = members.find(m => m.id === workspace.selectedMemberId && m.instanceDocument?.uprightFrame);
-  const frameWizard = <UprightFrameWizard key={`${workspace.shared.draftId}:${frameInstance?.id ?? 'root'}`} draftId={workspace.shared.draftId} document={document}
+  const frameWizard = <UprightFrameWizard key={`${workspace.shared.draftId}:${document.uprightFrame ? 'root' : frameInstance?.id ?? 'root'}`} draftId={workspace.shared.draftId} document={document}
     disabled={!workspace.editable || workspace.shared.dirty} onPreview={showFramePreview} onSaved={workspace.reloadDraft}
     selectedHole={frameHole} instanceId={document.uprightFrame ? undefined : frameInstance?.id} onNext={() => workspace.setStage('interfaces')}/>;
   const geometryPreview = stage === "parameters" && Boolean(resize.preview);

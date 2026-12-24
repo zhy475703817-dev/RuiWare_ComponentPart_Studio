@@ -178,6 +178,7 @@ class FrameAPITests(unittest.TestCase):
             self.assertEqual(current['document'], draft['document'])
             saved = self.client.post(route + '/apply', json=body)
             self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(saved.json()['summary']['heightMinimum'], preview.json()['summary']['heightMinimum'])
             stored = saved.json()['document']
             self.assertEqual(stored['revision'], body['expectedRevision'] + 1)
             self.assertEqual(stored['uprightFrame']['step'], 'complete')
@@ -185,6 +186,25 @@ class FrameAPITests(unittest.TestCase):
             exported = self.client.get(f"/api/component-drafts/{draft['draftId']}/export").json()
             self.assertEqual(exported['uprightFrame'], stored['uprightFrame'])
             self.assertEqual(self.client.post(route + '/apply', json=body).status_code, 409)
+
+    def test_qualification_reports_the_committed_frame_revision(self):
+        import time
+        provider = TestGeometryProvider()
+        plan = frame_plan(); plan['widthMax'] = 650
+        doc, _ = build_frame(create_component_document().model_dump(by_alias=True), plan, provider)
+        with patch('backend.app.components.qualification.load_geometry', AsyncMock(return_value=(provider, {}))), \
+             patch('backend.app.components.upright_frame_resize.measure', return_value=([500., 20., 900.], [])):
+            self.app.state.qualification_jobs.debounce = .01
+            draft = self.client.post('/api/component-drafts', json={'document': doc}).json()
+            path = f"/api/component-drafts/{draft['draftId']}"
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                report = self.client.get(path + '/qualification').json()
+                if report['status'] not in ('queued', 'pending', 'running'): break
+                time.sleep(.03)
+            self.assertTrue(report['deliveryReady'], report)
+            self.assertEqual(report['revision'], self.client.get(path).json()['document']['revision'])
+            self.assertGreater(report['revision'], draft['document']['revision'])
 
     def test_rejected_width_does_not_replace_current_document(self):
         draft = self.create(); plan = frame_plan(); plan['width'] = 2400

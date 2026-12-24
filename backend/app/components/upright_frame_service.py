@@ -106,5 +106,6 @@ async def preview_frame(request: Request, draft_id: str, body: FrameRequest):
 
 @router.post('/component-drafts/{draft_id}/upright-frame/apply')
 async def apply_frame(request: Request, draft_id: str, body: FrameRequest):
-    candidate, _ = await generate(request, draft_id, body)
-    return await asyncio.to_thread(request.app.state.drafts.replace_geometry, draft_id, body.expectedRevision, candidate)
+    candidate, summary = await generate(request, draft_id, body)
+    saved = await asyncio.to_thread(request.app.state.drafts.replace_geometry, draft_id, body.expectedRevision, candidate)
+    return {**saved, 'summary': summary}

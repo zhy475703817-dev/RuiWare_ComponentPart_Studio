@@ -248,6 +248,24 @@ test('快速输入立即显示，按服务端修订串行保存，不丢失后�
   assert.equal(workspace.getSnapshot().items.find(item => item.draftId === 'draft-1').revision, 4);
 });
 
+test('空闲轮询只需一次列表请求，修订未变化时不读取完整草稿', async () => {
+  const { api } = server();
+  let lists = 0, gets = 0, reviewVersion = 0;
+  const list = api.list, get = api.get;
+  api.list = async () => { lists++; return {items: (await list()).items.map(i => ({...i, reviewVersion}))}; };
+  api.get = async (...args) => { gets++; return {...await get(...args), reviewVersion}; };
+  const workspace = new SharedDraftController(api);
+  await workspace.start();
+  lists = gets = 0;
+  await workspace.poll();
+  assert.equal(lists, 1);
+  assert.equal(gets, 0);
+  reviewVersion++;
+  await workspace.poll();
+  assert.equal(gets, 1);
+  workspace.dispose();
+});
+
 test('轮询读取 AI 修改，编辑开始后迟到的轮询不能覆盖本地输入', async () => {
   const { api } = server();
   const workspace = new SharedDraftController(api);

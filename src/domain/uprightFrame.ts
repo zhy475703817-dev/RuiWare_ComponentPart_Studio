@@ -17,6 +17,17 @@ export type FrameSummary = { widthMinimum: number; widthMaximum: number; heightM
 export type FramePreview = { document: ComponentDocument; summary: FrameSummary };
 export type FrameHole = { side: 'left' | 'right'; index: number; token: number };
 
+export type FrameEdit = { base: UprightFrame | null; plan: UprightFrame | null };
+
+// The entire document revision can change without a change to this frame.
+function planKey(plan: UprightFrame | null) {
+  return JSON.stringify(plan, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+}
+export function resolveFrameEdit(saved: UprightFrame | null, edit: FrameEdit | null) {
+  return { plan: edit ? edit.plan : saved, conflict: !!edit && edit.base !== saved && planKey(edit.base) !== planKey(saved) };
+}
+
 export function createFrame(column: FramePart, height: number, holeSeries: string): UprightFrame {
   return { version: 1, step: 'columns', column, holeSeries, facingAxis: 'x', widthBasis: 'outer', width: 1000,
     widthMin: 300, widthMax: 3000, height, heightMin: 500, heightMax: 6000, bottomHoles: 2, topHoles: 2,

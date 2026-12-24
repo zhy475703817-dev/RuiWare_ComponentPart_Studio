@@ -229,6 +229,7 @@ class ComponentTests(unittest.TestCase):
         action = ComponentAction.validate_python({"type": "definition.patch", "patch": {"code": "CMP-0001"}})
         duplicate = repository.update(second["draftId"], normalized["document"]["revision"], action)
         self.assertEqual(next(check for check in duplicate["checks"] if check["id"] == "code.unique")["status"], "fail")
+        self.assertEqual(repository.list()['items'][0]['code'], 'CMP-0001')
 
     def test_legacy_drafts_without_a_code_receive_one_without_changing_revision(self):
         from contextlib import closing

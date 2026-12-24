@@ -28,6 +28,7 @@ class DraftRepository(AgentReviewRepository):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection, connection:
+            connection.execute('BEGIN IMMEDIATE')
             connection.execute("""CREATE TABLE IF NOT EXISTS component_drafts (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL,
                 document TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -57,8 +58,19 @@ class DraftRepository(AgentReviewRepository):
             connection.execute("""CREATE TABLE IF NOT EXISTS component_resize_failures (
                 draft_id TEXT NOT NULL, revision INTEGER NOT NULL, design_hash TEXT NOT NULL,
                 target_hash TEXT NOT NULL, error TEXT NOT NULL, PRIMARY KEY(draft_id, revision, design_hash, target_hash))""")
+            columns = {row['name'] for row in connection.execute('PRAGMA table_xinfo(component_drafts)')}
+            if 'code' not in columns:
+                connection.execute("ALTER TABLE component_drafts ADD COLUMN code TEXT GENERATED ALWAYS AS (trim(coalesce(json_extract(document, '$.definition.code'), ''))) VIRTUAL")
+            connection.execute('CREATE INDEX IF NOT EXISTS draft_code ON component_drafts(code COLLATE NOCASE, id)')
+            if 'review_version' not in columns:
+                connection.execute('ALTER TABLE component_drafts ADD COLUMN review_version INTEGER NOT NULL DEFAULT 0')
+            connection.execute('CREATE INDEX IF NOT EXISTS draft_list_summary ON component_drafts(updated_at DESC, id, name, revision, code, review_version)')
             self._backfill_missing_codes(connection)
             self._init_reviews(connection)
+            # Proposing/rejecting an edit need not change the document revision.
+            for event in ('INSERT', 'UPDATE'):
+                connection.execute(f'''CREATE TRIGGER IF NOT EXISTS draft_review_{event} AFTER {event} ON component_agent_proposals
+                    BEGIN UPDATE component_drafts SET review_version=review_version+1 WHERE id=NEW.draft_id; END''')
 
     def _connect(self):
         connection = sqlite3.connect(self.path, timeout=15)
@@ -85,7 +97,7 @@ class DraftRepository(AgentReviewRepository):
                 document = ComponentDocument.model_validate(data)
             document = self._store_embedded_evidence(connection, draft_id, document)
             self._require_evidence_content(connection, draft_id, document)
-            connection.execute("INSERT INTO component_drafts VALUES (?, ?, ?, ?, ?)", (
+            connection.execute("INSERT INTO component_drafts (id,name,revision,document,updated_at) VALUES (?, ?, ?, ?, ?)", (
                 draft_id, document.definition.name, document.revision, document.model_dump_json(by_alias=True), self._now(),
             ))
             self.on_change(draft_id)
@@ -93,13 +105,12 @@ class DraftRepository(AgentReviewRepository):
 
     def list(self) -> dict:
         with closing(self._connect()) as connection:
-            rows = connection.execute("SELECT id, name, revision, updated_at, document FROM component_drafts ORDER BY updated_at DESC, id").fetchall()
-        return {"items": [{"draftId": row["id"], "name": row["name"], "code": json.loads(row["document"])["definition"]["code"],
-                           "revision": row["revision"], "updatedAt": row["updated_at"]} for row in rows]}
+            rows = connection.execute('SELECT id AS draftId, name, revision, updated_at AS updatedAt, code, review_version AS reviewVersion FROM component_drafts ORDER BY updated_at DESC, id').fetchall()
+        return {'items': [dict(row) for row in rows]}
 
     def get(self, draft_id: str, after_revision: int = 0) -> dict:
         with closing(self._connect()) as connection, connection:
-            connection.execute("BEGIN")
+            connection.execute('BEGIN')
             document = self._read(connection, draft_id)
             return self._envelope(connection, draft_id, document, after_revision)
 
@@ -403,13 +414,16 @@ class DraftRepository(AgentReviewRepository):
             raise ComponentError(413, "EVIDENCE_TOO_LARGE")
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM component_drafts WHERE id = ?", (draft_id,)).fetchone() is None:
-                raise ComponentError(404, "DRAFT_NOT_FOUND")
+            document = self._read(connection, draft_id)
+            digest = hashlib.sha256(content).hexdigest()
+            media_type = media_type[:255] or 'application/octet-stream'
+            reference = next((f for f in document.definition.evidenceFiles if f.id == evidence_id), None)
+            if reference and (reference.sha256, reference.size, reference.fileName, reference.mediaType) != (digest, len(content), file_name, media_type):
+                raise ComponentError(409, 'EVIDENCE_IN_USE', message='该附件已被草稿引用，请使用新的附件 ID。')
             prior = connection.execute("SELECT size FROM component_draft_evidence WHERE draft_id = ? AND id = ?", (draft_id, evidence_id)).fetchone()
             total = connection.execute("SELECT COALESCE(SUM(size), 0) AS size FROM component_draft_evidence WHERE draft_id = ?", (draft_id,)).fetchone()["size"]
             if total - (prior["size"] if prior else 0) + len(content) > 15 * 1024 * 1024:
                 raise ComponentError(413, "EVIDENCE_TOTAL_TOO_LARGE")
-            digest = hashlib.sha256(content).hexdigest()
             connection.execute("""INSERT INTO component_draft_evidence VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(draft_id, id) DO UPDATE SET file_name=excluded.file_name,
                 media_type=excluded.media_type, size=excluded.size, sha256=excluded.sha256, content=excluded.content""",
@@ -427,12 +441,13 @@ class DraftRepository(AgentReviewRepository):
 
     def delete_evidence(self, draft_id: str, evidence_id: str, *, unreferenced_only: bool = False) -> None:
         with closing(self._connect()) as connection, connection:
-            if unreferenced_only:
-                connection.execute("BEGIN IMMEDIATE")
-                document = self._read(connection, draft_id)
-                if any(item.id == evidence_id for item in document.definition.evidenceFiles):
+            connection.execute("BEGIN IMMEDIATE")
+            document = self._read(connection, draft_id)
+            if any(item.id == evidence_id for item in document.definition.evidenceFiles):
+                if unreferenced_only:  # Best-effort cleanup of an abandoned upload.
                     return
-            connection.execute("DELETE FROM component_draft_evidence WHERE draft_id = ? AND id = ?", (draft_id, evidence_id))
+                raise ComponentError(409, 'EVIDENCE_IN_USE', message='请先从草稿清单移除附件。')
+            connection.execute('DELETE FROM component_draft_evidence WHERE draft_id=? AND id=?', (draft_id, evidence_id))
 
     def export(self, draft_id: str) -> dict:
         from .service import serialize_component
@@ -487,8 +502,11 @@ class DraftRepository(AgentReviewRepository):
     @staticmethod
     def _require_evidence_content(connection, draft_id: str, document: ComponentDocument):
         for item in document.definition.evidenceFiles:
-            if connection.execute("SELECT 1 FROM component_draft_evidence WHERE draft_id = ? AND id = ?", (draft_id, item.id)).fetchone() is None:
+            row = connection.execute('SELECT sha256, size FROM component_draft_evidence WHERE draft_id=? AND id=?', (draft_id, item.id)).fetchone()
+            if row is None:
                 raise ComponentError(422, "EVIDENCE_CONTENT_MISSING")
+            if (row['sha256'], row['size']) != (item.sha256, item.size):
+                raise ComponentError(422, 'INVALID_EVIDENCE')
 
     @staticmethod
     def _remove_detached_evidence(connection, draft_id: str, previous: ComponentDocument, updated: ComponentDocument):
@@ -502,7 +520,8 @@ class DraftRepository(AgentReviewRepository):
             WHERE draft_id = ? AND revision > ? AND revision <= ? ORDER BY revision DESC LIMIT 51""",
             (draft_id, after_revision, document.revision)).fetchall()
         code_unique = DraftRepository._code_is_unique(connection, document.definition.code, draft_id)
-        return {**envelope(draft_id, document, code_unique=code_unique), **self._review_state(connection, draft_id), "changesTruncated": len(rows) > 50, "changes": [
+        review_version = connection.execute('SELECT review_version FROM component_drafts WHERE id=?', (draft_id,)).fetchone()[0]
+        return {**envelope(draft_id, document, code_unique=code_unique), 'reviewVersion': review_version, **self._review_state(connection, draft_id), "changesTruncated": len(rows) > 50, "changes": [
             {"actor": row["actor"], "fromRevision": row["revision"] - 1, "revision": row["revision"],
              "createdAt": row["created_at"], "items": json.loads(row["items"])} for row in reversed(rows[:50])
         ]}
@@ -512,13 +531,12 @@ class DraftRepository(AgentReviewRepository):
         normalized = code.strip().upper()
         if not normalized:
             return True
-        rows = connection.execute("SELECT id, document FROM component_drafts").fetchall()
-        return all(row["id"] == exclude_id or json.loads(row["document"])["definition"].get("code", "").strip().upper() != normalized for row in rows)
+        return connection.execute('SELECT 1 FROM component_drafts WHERE code = ? COLLATE NOCASE AND id IS NOT ? LIMIT 1',
+                                  (normalized, exclude_id)).fetchone() is None
 
     @staticmethod
     def _next_code(connection):
-        rows = connection.execute("SELECT document FROM component_drafts").fetchall()
-        used = {json.loads(row["document"])["definition"].get("code", "").strip().upper() for row in rows}
+        used = {row[0].strip().upper() for row in connection.execute('SELECT code FROM component_drafts INDEXED BY draft_code')}
         index = 1
         while f"CMP-{index:04d}" in used:
             index += 1
@@ -526,7 +544,7 @@ class DraftRepository(AgentReviewRepository):
 
     @classmethod
     def _backfill_missing_codes(cls, connection):
-        rows = connection.execute("SELECT id, document FROM component_drafts ORDER BY updated_at, id").fetchall()
+        rows = connection.execute("SELECT id, document FROM component_drafts WHERE code = '' ORDER BY updated_at, id").fetchall()
         for row in rows:
             data = json.loads(row["document"])
             if data["definition"].get("code", "").strip():

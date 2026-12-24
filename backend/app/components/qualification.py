@@ -78,7 +78,9 @@ class QualificationJobs:
                     'message': '请先完成组件选型。'}
         saved = self.repository.qualification(draft_id)
         job = self.jobs.get(draft_id)
-        if job and not job["cancelled"] and saved.get("jobId") == job["report"]["jobId"]:
+        # Only progress is transient. A terminal certificate belongs to the
+        # revision committed by save_qualification (which may advance it).
+        if saved['status'] in ('queued', 'running') and job and not job["cancelled"] and saved.get("jobId") == job["report"]["jobId"]:
             return self.public(job)
         return saved
 
@@ -169,7 +171,7 @@ class QualificationJobs:
                 cases.append({'label': f'柱片宽 {width:g} / 高 {height:g}', 'frameWidth': width, 'frameHeight': height,
                               'dimensions': [width, nominal['dimensions'][1], height], 'status': 'pending'})
         report.update(cases=cases, axes=[0, 2], nominalDimensions=nominal['dimensions'],
-                      rangeIsExplicit=True, scope='按柱片宽度基准和完整分格高度检查边界组合；每次使用仍重建真实 CAD。')
+                      rangeIsExplicit=True, scope='按柱片宽度基准和完整分格高度检查边界组合；每次使用仍重建真实 CAD。本次仅验证几何对位与尺寸联动，不验证孔径配合、紧固件选型或工程承载。')
         for case in cases[1:]:
             self.check(job)
             case['status'] = 'running'

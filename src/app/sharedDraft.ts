@@ -14,9 +14,9 @@ export type DraftChange = {
 };
 export type AgentProposal = { id: string; kind: "document" | "config"; baseRevision: number;
   status: "pending" | "accepted" | "rejected"; createdAt: string; resolvedRevision: number | null; items: DraftChange["items"] };
-export type DraftEnvelope = { draftId: string; document: ComponentDocument; checks: ValidationCheck[];
+export type DraftEnvelope = { draftId: string; reviewVersion?: number; document: ComponentDocument; checks: ValidationCheck[];
   changes?: DraftChange[]; changesTruncated?: boolean; reconciled?: boolean; proposals?: AgentProposal[]; agentHistory?: DraftChange[] };
-export type DraftSummary = { draftId: string; name: string; code: string; revision: number; updatedAt: string };
+export type DraftSummary = { draftId: string; reviewVersion?: number; name: string; code: string; revision: number; updatedAt: string };
 export type DraftApi = {
   list: () => Promise<{ items: DraftSummary[] }>;
   create: () => Promise<DraftEnvelope>;
@@ -522,12 +522,22 @@ export class SharedDraftController {
     const generation = this.generation;
     const editGeneration = this.editGeneration;
     try {
+      const { items } = await this.api.list();
+      if (this.disposed || generation !== this.generation || editGeneration !== this.editGeneration || this.reviewRequested) return;
       if (this.confirmed && !this.pending.length && this.state.status === "ready") {
-        const draft = await this.api.get(this.confirmed.draftId, this.confirmed.document.revision);
-        if (!this.disposed && generation === this.generation && editGeneration === this.editGeneration
-            && !this.reviewRequested && !this.pending.length && this.state.status === "ready" && draft.document.revision >= this.confirmed.document.revision) this.accept(draft);
+        const current = this.confirmed;
+        const row = items.find(i => i.draftId === current.draftId);
+        if (!row) { await this.showRemainingDrafts(); return; }
+        const code = row.code?.trim().toUpperCase();
+        const duplicate = !!code && items.some(i => i.draftId !== row.draftId && i.code?.trim().toUpperCase() === code);
+        const wasDuplicate = current.checks.some(c => c.id === 'code.unique' && c.status === 'fail');
+        if (row.revision !== current.document.revision || row.reviewVersion === undefined || row.reviewVersion !== current.reviewVersion || duplicate !== wasDuplicate) {
+          const draft = await this.api.get(current.draftId, current.document.revision);
+          if (this.disposed || generation !== this.generation || editGeneration !== this.editGeneration || this.reviewRequested || this.pending.length || this.state.status !== 'ready') return;
+          this.accept(draft);
+        }
       }
-      if (!this.disposed && generation === this.generation) await this.refreshList();
+      this.publish({ items: this.reconcileItems(items) });
     } catch (error) {
       if (this.disposed || generation !== this.generation) return;
       if (errorCode(error) === "DRAFT_NOT_FOUND" && editGeneration === this.editGeneration && !this.pending.length && this.state.status === "ready") {

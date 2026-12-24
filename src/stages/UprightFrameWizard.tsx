@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentDocument, PositionSelection } from '../domain/component';
-import { createFrame, type FrameHole, type FramePart, type FramePreview, type FrameSummary, type UprightFrame } from '../domain/uprightFrame';
+import { createFrame, resolveFrameEdit, type FrameEdit, type FrameHole, type FramePart, type FramePreview, type FrameSummary, type UprightFrame } from '../domain/uprightFrame';
 import { fetchSelectionOptions, fetchSelectionParts, type SelectionOptions } from '../library/componentSelection';
 import { FrameError, framePartOptions, frameRequest, type FramePartOptions } from '../library/uprightFrame';
 import type { PublishedTemplate } from '../library/publishedLibrary';
@@ -75,7 +75,11 @@ type Props = { draftId: string | null; document: ComponentDocument; disabled: bo
 
 export function UprightFrameWizard({ draftId, document, disabled, onPreview, onSaved, selectedHole, instanceId, onNext }: Props) {
   const source = instanceId ? document.assembly.members.find(m => m.id === instanceId)?.instanceDocument : document;
-  const [plan, setPlan] = useState<UprightFrame | null>(source?.uprightFrame ?? null);
+  const savedPlan = source?.uprightFrame ?? null;
+  const [edit, setEdit] = useState<FrameEdit | null>(null);
+  const { plan, conflict } = resolveFrameEdit(savedPlan, edit);
+  const setPlan = (next: UprightFrame | null) => setEdit(previous => ({ base: previous ? previous.base : savedPlan, plan: next }));
+  const applied = useRef<{ revision: number; summary: FrameSummary } | null>(null);
   const [columnOptions, setColumnOptions] = useState<FramePartOptions | null>(null);
   const [summary, setSummary] = useState<FrameSummary | null>(null);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
@@ -83,15 +87,17 @@ export function UprightFrameWizard({ draftId, document, disabled, onPreview, onS
   const [picked, setPicked] = useState({ left: 0, right: 0 });
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; onPreview(null); }; }, []);
-  useEffect(() => { setPlan(source?.uprightFrame ?? null); setRelease([]); }, [document.revision, instanceId]);
   useEffect(() => {
-    if (!draftId || !source?.uprightFrame || disabled) return;
+    if (!draftId || !source?.uprightFrame || disabled || edit || (applied.current && document.revision < applied.current.revision)) return;
+    if (applied.current?.revision === document.revision) {
+      setSummary(applied.current.summary); onPreview({ document, summary: applied.current.summary }); return;
+    }
     let active = true;
     void frameRequest<FramePreview>(draftId, document.revision, source.uprightFrame, false, instanceId).then(result => {
       if (active) { setSummary(result.summary); onPreview(result); }
     }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [draftId, document.revision, instanceId, disabled]);
+  }, [draftId, document.revision, instanceId, disabled, Boolean(edit)]);
   useEffect(() => {
     if (!selectedHole || !plan || !summary) return;
     const { side, index } = selectedHole;
@@ -110,16 +116,15 @@ export function UprightFrameWizard({ draftId, document, disabled, onPreview, onS
 
   async function run(apply: boolean, next?: UprightFrame) {
     const current = next ?? plan;
-    if (!draftId || !current || busy || disabled) return;
+    if (!draftId || !current || busy || disabled || conflict) return;
     setBusy(true); setError(''); setRemoved(null);
     try {
-      const preview = await frameRequest<FramePreview>(draftId, document.revision, current, false, instanceId, release);
+      const result = await frameRequest<FramePreview>(draftId, document.revision, current, apply, instanceId, release);
       if (!mounted.current) return;
-      setSummary(preview.summary); onPreview(preview);
+      setSummary(result.summary); onPreview(result);
       if (apply) {
-        await frameRequest(draftId, document.revision, current, true, instanceId, release);
-        if (!mounted.current) return;
-        onPreview(null); setPlan(current); onSaved();
+        applied.current = { revision: result.document.revision, summary: result.summary };
+        setEdit(null); setRelease([]); onSaved();
       }
     } catch (e) {
       if (!mounted.current) return;
@@ -150,7 +155,11 @@ export function UprightFrameWizard({ draftId, document, disabled, onPreview, onS
   return <section className="upright-frame" aria-label="柱片标准拼装">
     <h3>{instanceId ? '柱片实例尺寸' : '柱片标准拼装'}</h3>
     {!instanceId && <nav aria-label="柱片步骤">{LABELS.map((label, i) => <button type="button" key={label} className={stepIndex === i ? 'active' : ''} disabled={!plan || busy || disabled} onClick={() => change({ step: STEPS[i] })}>{i + 1}. {label}</button>)}</nav>}
-    <fieldset disabled={disabled || busy}>
+    {conflict && <div role="alert">其他编辑已更改柱片方案。本页输入已保留，应用前请选择：
+      <button type="button" onClick={() => { setEdit(null); setRelease([]); setRemoved(null); onPreview(null); }}>使用最新方案</button>
+      <button type="button" onClick={() => { setEdit({ base: savedPlan, plan }); setRelease([]); setRemoved(null); }}>保留本页方案待确认</button>
+    </div>}
+    <fieldset disabled={disabled || busy || conflict}>
       {!instanceId && step === 'columns' && <>
         <p>立柱型号选择一次，自动生成两根。安装面相向，选定孔列作为撑杆连接位置。</p>
         <PartPicker family="upright" column value={plan?.column} onOptions={setColumnOptions} onChange={(part, options) => {
@@ -200,7 +209,7 @@ export function UprightFrameWizard({ draftId, document, disabled, onPreview, onS
         {!!summary.heights?.length && <label>选择可用高度<select value="" onChange={e => { if (e.target.value && plan) { const next = { ...plan, height: Number(e.target.value) }; setPlan(next); void run(true, next); } }}><option value="">选择后应用</option>{summary.heights.map(h => <option key={h} value={h}>{h} mm</option>)}</select></label>}</div>}
       {error && <p role="alert">{error}</p>}{removed && <label><input type="checkbox" checked={release.includes(removed)} onChange={e => setRelease(e.target.checked ? [...release, removed] : release.filter(id => id !== removed))}/>允许移除接口 {removed} 后重新应用</label>}
       <div className="action-row"><button className="ghost" type="button" disabled={!plan} onClick={() => void run(false)}>预览当前设置</button><button className="primary" type="button" disabled={!plan} onClick={() => void run(true)}>确认应用</button>
-        <button className="ghost" type="button" onClick={() => { setPlan(source?.uprightFrame ?? null); setError(''); onPreview(null); }}>取消修改</button></div>
+        <button className="ghost" type="button" onClick={() => { setEdit(null); setRelease([]); setRemoved(null); setError(''); onPreview(null); }}>取消修改</button></div>
       {!instanceId && plan && stepIndex < 5 && <button className="primary" type="button" onClick={() => { const next = { ...plan, step: STEPS[stepIndex + 1] }; setPlan(next); void run(true, next); }}>{step === 'ports' ? '确认接口并完成' : '保存并进入' + LABELS[stepIndex + 1]}</button>}
       {!instanceId && source?.uprightFrame?.step === 'complete' && <button className="ghost" type="button" onClick={onNext}>继续设置与验收</button>}
       {busy && <p role="status">正在重建柱片，请稍候…</p>}
